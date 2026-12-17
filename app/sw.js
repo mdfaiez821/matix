@@ -1,5 +1,5 @@
 // Offline support: app shell is precached; question data is cached on first use.
-const VERSION = 'matix-c2';
+const VERSION = 'matix-c3';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/checker.js', 'js/lfs.js', 'js/model.js', 'js/store.js',
   'js/firebase-config.js', 'js/cloud.js', 'js/sync.js', 'js/ui.js', 'js/staff.js', 'js/viz.js', 'vendor/firebase/firebase.mjs', 'vendor/katex/katex.min.js', 'vendor/katex/katex.min.css', 'icons/icon.svg', 'manifest.webmanifest'];
 
@@ -10,12 +10,18 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  if (url.pathname.endsWith('/data/manifest.json')) { // network first so new bank versions are seen
-    e.respondWith(fetch(e.request).then((r) => { const cp = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, cp)); return r; }).catch(() => caches.match(e.request)));
+  // Question data files are versioned (?v=hash): cache first. Everything else (app code, manifest):
+  // network first so a new deploy is used straight away; the cache is only the offline fallback.
+  const versioned = url.pathname.includes('/data/modules/') || url.pathname.includes('/vendor/');
+  if (versioned) {
+    e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => {
+      if (r.ok) { const cp = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, cp)); }
+      return r;
+    })));
     return;
   }
-  e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => {
+  e.respondWith(fetch(e.request).then((r) => {
     if (r.ok) { const cp = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, cp)); }
     return r;
-  })));
+  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
 });

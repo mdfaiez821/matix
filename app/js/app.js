@@ -12,6 +12,7 @@ import { FIREBASE_ENABLED as FB } from './firebase-config.js';
 const FIREBASE_ENABLED = FB && !(location.hostname === 'localhost' && new URLSearchParams(location.search).has('preview'));
 import { runSync } from './sync.js';
 
+export const APP_BUILD = '17B.2';
 let PROFILE = 'local-demo';
 let session = null;   // { kind:'student', matric, name, classId, semester } | { kind:'staff', role, email, ... }
 let cloud = null;     // lazily imported Firebase layer
@@ -47,7 +48,7 @@ function studentChrome(active) {
   setChrome({
     title: 'Student Portal',
     sub: session ? `${session.name || session.matric} · ${session.className || session.classId || ''}` : 'Preview mode — saved on this device only',
-    nav, active, foot: session ? `MAT112 · ${session.semester || ''}` : 'MAT112 · preview',
+    nav, active, foot: session ? `MAT112 · ${session.semester || ''} · build ${APP_BUILD}` : `MAT112 · preview · build ${APP_BUILD}`,
     actions: `${session ? `<span class="${syncClass()}" id="syncstate">${esc(syncText())}</span>` : ''}${session ? '<button type="button" class="btn" id="tbSync">Sync</button><button type="button" class="btn" id="tbOut">Logout</button>' : ''}`,
   });
   document.getElementById('tbSync')?.addEventListener('click', () => syncNow(true));
@@ -591,7 +592,12 @@ async function viewLogin(msg = '') {
 
 // ---------------- boot ----------------
 netStatus();
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  // When a new version takes over, reload once so the page runs the new code (not the old cached copy).
+  const hadController = !!navigator.serviceWorker.controller; let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
+}
 if (FIREBASE_ENABLED) {
   $app.innerHTML = '<div class="loading">Loading…</div>';
   import('./cloud.js').then((c) => {
