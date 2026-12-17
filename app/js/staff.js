@@ -2,6 +2,7 @@
 import { esc, medal, modal, download, csv, pct, act, toast, setChrome } from './ui.js';
 import { BADGES, badgeIndex, vkey } from './model.js';
 import { expectedText } from './checker.js';
+import { IS_PROD } from './firebase-config.js';
 import { kindOf, longLabel, shortLabel, accPct, bandColor, twoRadars, accuracyBars } from './viz.js';
 
 let ctx;
@@ -13,7 +14,7 @@ function staffChrome(h) {
     ['/admin/lecturers', 'Lecturers', '☺', 'Lecturers'], ['/admin/semester', 'Semester & Export', '⇩', 'Semester'], ['/admin/selftest', 'Rules Test', '✓', 'Rules']);
   const active = h.startsWith('/class/') || h.startsWith('/student/') ? '/' : h.split('?')[0];
   setChrome({ title: admin ? 'Admin Console' : 'Lecturer Console', sub: `${ctx.session.email} · ${admin ? 'Admin' : 'Lecturer (view only)'}`,
-    nav: items.map((x, i) => [x[0], admin ? `${String(i + 1).padStart(2, '0')}  ${x[1]}` : x[1], x[2], x[3]]), active, foot: 'MAT112 · MATIX · build 17B.4',
+    nav: items.map((x, i) => [x[0], admin ? `${String(i + 1).padStart(2, '0')}  ${x[1]}` : x[1], x[2], x[3]]), active, foot: `MAT112 · MATIX · build 17B.5${IS_PROD ? '' : ' · TEST'}`,
     actions: '<button type="button" class="btn" id="soBtn">Logout</button>' });
 }
 const heading = (t, d = '', btn = '') => `<div class="sectionhead"><div><div class="eyebrow">${esc(d)}</div><h1>${esc(t)}</h1></div>${btn}</div>`;
@@ -380,7 +381,7 @@ async function adminSemester() {
 // ---------------- admin: rules self-test ----------------
 async function adminSelfTest() {
   ctx.$app.innerHTML = nav('admin') + heading('Security Rules Self-test', 'Admin') + `<section class="card stack">
-    <p class="small"><b>Build 17B.4 — expect 15 checks.</b> Creates two temporary test students (zztest000001/2) in a temporary class, tries allowed and forbidden actions against the live rules, then deletes the test data. Needs about 2 new accounts the first time.</p>
+    <p class="small"><b>Build 17B.5 — expect 15 checks.</b> Creates two temporary test students (zztest000001/2) in a temporary class, tries allowed and forbidden actions against the live rules, then deletes the test data. Needs about 2 new accounts the first time.</p>
     <button class="btn primary" id="run">Run test</button></section><section class="card"><table class="src"><thead><tr><th>Check</th><th>Got</th><th></th></tr></thead><tbody id="out"></tbody></table></section>`;
   document.getElementById('run').addEventListener('click', async (e) => {
     e.target.disabled = true; const out = document.getElementById('out'); out.innerHTML = '';
