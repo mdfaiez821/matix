@@ -10,7 +10,7 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function email() { return request.auth.token.email.lower(); }
     function verified() { return request.auth.token.email_verified == true; }
-    function isAdmin() { return signedIn() && verified() && email() in ['__ADMIN_EMAIL__']; }
+    function isAdmin() { return signedIn() && verified() && email() in ['pleomaxcorporation@gmail.com']; }
 
     function isStudentToken() { return signedIn() && email().matches('^[a-z0-9]+@students[.]matix[.]app$'); }
     function myMatric() { return email().split('@')[0]; }

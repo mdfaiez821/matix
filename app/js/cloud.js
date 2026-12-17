@@ -98,7 +98,7 @@ export async function getConfig() {
   cfgCache.adminEmails = ADMIN_EMAILS;
   return cfgCache;
 }
-export const ADMIN_EMAILS = ['__ADMIN_EMAIL__'];
+export const ADMIN_EMAILS = ['pleomaxcorporation@gmail.com'];
 
 // ---------- attempt sync (first committed attempt wins) ----------
 // Pushes one local attempt. Returns {status:'synced'} or {status:'conflict', server} when another device got there first.
