@@ -10,3 +10,4 @@
 Students sign in with their matric number only (password = matric, D17-04).
 Firebase limits new accounts to ~100/hour per network; extra students get their account at first sign-in.
 If a student is ever locked out (someone else created the account first), delete that user in Firebase console → Authentication, then the student signs in again.
+
