@@ -8,4 +8,4 @@ export const firebaseConfig = {
   messagingSenderId: '376712061262',
   appId: '1:376712061262:web:aa86be669158ea956ffe1f',
 };
-export const FIREBASE_ENABLED = false; // switched on in Checkpoint B (login + sync)
+export const FIREBASE_ENABLED = true;

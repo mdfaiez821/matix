@@ -71,3 +71,8 @@ export async function clearProfile(profile) {
     }));
   }
 }
+
+// ---- Checkpoint B: sync bookkeeping ----
+export async function putAttempt(profile, pid, attempt) { return tx('attempts', 'readwrite', (s) => req2p(s.put(attempt, key(profile, pid)))); }
+export async function deleteAttempt(profile, pid) { return tx('attempts', 'readwrite', (s) => req2p(s.delete(key(profile, pid)))); }
+export async function deleteDraft(profile, pid) { return tx('drafts', 'readwrite', (s) => req2p(s.delete(key(profile, pid)))); }

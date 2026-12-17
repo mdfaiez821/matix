@@ -5,11 +5,14 @@ import { stageTex, symTex } from './lfs.js';
 import {
   vkey, routeKey, subLabel, itemFields, parentModel, validateParent, checkParent, summarize, readonlyValue, BADGES, badgeIndex,
 } from './model.js';
+import { esc, medal, modal } from './ui.js';
+import { FIREBASE_ENABLED } from './firebase-config.js';
+import { runSync } from './sync.js';
 
-const PROFILE = 'local-demo';
-const BADGE_COLORS = ['#87909b', '#82995e', '#399a78', '#329bba', '#477bcd', '#8860c6', '#bd569b', '#d87537', '#bb9036', '#d4af37'];
+let PROFILE = 'local-demo';
+let session = null;   // { kind:'student', matric, name, classId, semester } | { kind:'staff', role, email, ... }
+let cloud = null;     // lazily imported Firebase layer
 const $app = document.getElementById('app');
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------------- data ----------------
 let manifest = null;
@@ -39,7 +42,10 @@ function netStatus() {
 }
 async function route() {
   const h = decodeURIComponent(location.hash.slice(1) || '/');
+  renderUserChip();
   try {
+    if (FIREBASE_ENABLED && !session) { await viewLogin(); return; }
+    if (session?.kind === 'staff') { const staff = await import('./staff.js'); await staff.route(h, { $app, cloud, session, getManifest, getModule, logout: doLogout }); return; }
     if (h.startsWith('/m/')) await viewModule(h.slice(3));
     else if (h.startsWith('/p/')) await viewParent(h.slice(3));
     else if (h === '/about') await viewAbout();
@@ -53,9 +59,6 @@ async function route() {
 }
 
 // ---------------- dashboard ----------------
-function medal(i, size = '') {
-  return `<div class="medal ${i < 0 ? 'locked' : ''} ${size}" style="--medal:${BADGE_COLORS[Math.max(i, 0)]}" aria-hidden="true">${i < 0 ? '—' : i + 1}</div>`;
-}
 async function progressData() {
   const man = await getManifest();
   const attempts = await store.allAttempts(PROFILE);
@@ -75,7 +78,10 @@ async function viewDashboard() {
   let next = null;
   for (const m of man.modules) if ((byMod[m.id] || 0) < m.parents) { next = m; break; }
   $app.innerHTML = `
-  <div class="notice">Checkpoint A preview — answers are saved on this device only. Login and cloud sync arrive in Checkpoint B.</div>
+  ${session ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px">
+     <div><b>${esc(session.name || session.matric)}</b><div class="small muted">${esc(session.matric)} · ${esc(session.className || session.classId || '')}</div></div>
+     <div class="small muted" id="syncstate">${syncText()}</div></div>`
+    : '<div class="notice">Preview mode — answers are saved on this device only.</div>'}
   <section class="card hero">
     <div class="row">${medal(bi)}
       <div style="flex:1">
@@ -401,14 +407,6 @@ function scheduleSave() {
   st.saveTimer = setTimeout(async () => { await store.putDraft(PROFILE, st.parent.id, { values: st.values }); const e2 = document.getElementById('savestate'); if (e2) e2.textContent = 'Draft saved on this device'; }, 400);
 }
 
-function modal(html) {
-  return new Promise((resolve) => {
-    const root = document.getElementById('modal-root');
-    root.innerHTML = `<div class="modal-back"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
-    root.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => { root.innerHTML = ''; resolve(b.dataset.r); }));
-    root.querySelector('[data-r="ok"]')?.focus();
-  });
-}
 
 async function onCheck() {
   const st = current;
@@ -421,13 +419,15 @@ async function onCheck() {
   }
   const go = await modal(`<h2>Check your answers?</h2><p>You have <b>one</b> Check Answer for this question. After checking, your answers are locked and the correct answers are shown.</p>
     <div class="row"><button class="btn" data-r="no">Not yet</button><button class="btn primary" data-r="ok">Check Answer</button></div>`);
-  if (go !== 'ok') return;
+  if (go?.r !== 'ok') return;
   const r = checkParent(st.model, st.values);
   if (!r.ok) { st.errors = r.errors; drawParent(); return; }
   const attempt = { values: st.values, results: r.results, committedAt: Date.now(), attemptId: crypto.randomUUID(), bank: (await getManifest()).bank_version };
   const c = await store.commitAttempt(PROFILE, st.parent.id, attempt);
   st.attempt = c.ok ? attempt : c.existing; st.values = { ...st.attempt.values }; st.errors = null;
+  await store.deleteDraft(PROFILE, st.parent.id).catch(() => {});
   drawParent();
+  syncNow();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -443,15 +443,140 @@ async function viewAbout() {
     <li>Type plain numbers only: <code>15500</code>, <code>0.065</code>. No commas, no "RM".</li>
     <li>Rates are decimals unless the box says %. Calculated rates/times and money values need at least 4 decimal places; final answers at least 2 (rounded or truncated).</li>
     <li>Dates as DD/MM/YYYY. Each box is checked on its own; a wrong earlier value does not change how later boxes are checked.</li></ul></section>
-  <section class="card"><h2>This device</h2><p class="muted small">Checkpoint A preview data is stored only in this browser.</p>
-    <button class="btn danger" id="resetBtn">Clear my local test data</button></section>`;
-  document.getElementById('resetBtn').addEventListener('click', async () => {
+  ${session ? `<section class="card"><h2>Account</h2><p class="small">${esc(session.name || '')} · ${esc(session.matric)}</p><p class="small muted">${syncText()}</p>
+    <button class="btn" id="syncBtn">Sync now</button> <button class="btn danger" id="logoutBtn">Sign out</button></section>`
+  : `<section class="card"><h2>This device</h2><p class="muted small">Preview data is stored only in this browser.</p>
+    <button class="btn danger" id="resetBtn">Clear my local test data</button></section>`}`;
+  document.getElementById('syncBtn')?.addEventListener('click', () => syncNow(true));
+  document.getElementById('logoutBtn')?.addEventListener('click', doLogout);
+  document.getElementById('resetBtn')?.addEventListener('click', async () => {
     const ok = await modal('<h2>Clear local test data?</h2><p>This removes all drafts and checked answers saved in this browser. Testing only.</p><div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn danger" data-r="ok">Clear</button></div>');
-    if (ok === 'ok') { await store.clearProfile(PROFILE); location.hash = '#/'; }
+    if (ok?.r === 'ok') { await store.clearProfile(PROFILE); location.hash = '#/'; }
   });
+}
+
+// ---------------- login / session / sync (Checkpoint B) ----------------
+let syncInfo = { at: null, pending: 0, error: null, running: false };
+function syncText() {
+  if (syncInfo.running) return 'Syncing…';
+  if (syncInfo.error) return `Not synced yet (${syncInfo.error}) — your answers are safe on this device`;
+  if (syncInfo.pending) return `${syncInfo.pending} answer(s) waiting to sync`;
+  return syncInfo.at ? `All answers synced · ${new Date(syncInfo.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'Not synced yet';
+}
+function renderUserChip() {
+  const el = document.querySelector('.topbar-right a[href="#/about"]');
+  if (el) el.setAttribute('aria-label', session ? 'Account and settings' : 'About and settings');
+}
+async function syncNow(manual = false) {
+  if (!cloud || session?.kind !== 'student' || syncInfo.running) return;
+  if (!navigator.onLine) { const all = await store.allAttempts(PROFILE); syncInfo.pending = Object.values(all).filter((a) => !a.synced).length; updateSyncText(); return; }
+  syncInfo.running = true; updateSyncText();
+  try {
+    const man = await getManifest();
+    const r = await runSync({ profile: PROFILE, matric: session.matric, classId: session.classId, modules: man.modules.map((m) => m.id), store, cloud, moduleOf: moduleOfParent });
+    const { done, byMod, tot, total } = await progressData();
+    await cloud.writeProgress(session.matric, { classId: session.classId, name: session.name || '', done, total, byModule: byMod, ...tot, badge: badgeIndex(done, total), bank: man.bank_version });
+    syncInfo = { at: Date.now(), pending: 0, error: null, running: false };
+    if (r.conflicts || r.adopt.length || r.remove.length) { if (location.hash.startsWith('#/p/') && current) { const pid = current.parent.id; const a = await store.getAttempt(PROFILE, pid); if ((a?.attemptId) !== (current.attempt?.attemptId)) route(); } else if (!location.hash.startsWith('#/p/')) route(); }
+  } catch (e) {
+    console.warn('sync', e); const all = await store.allAttempts(PROFILE);
+    syncInfo = { ...syncInfo, running: false, error: navigator.onLine ? 'will retry' : 'offline', pending: Object.values(all).filter((a) => !a.synced).length };
+  }
+  updateSyncText();
+}
+function updateSyncText() { const el = document.getElementById('syncstate'); if (el) el.textContent = syncText(); }
+window.addEventListener('online', () => syncNow());
+setInterval(() => syncNow(), 120000);
+
+async function startSession(user) {
+  if (!user) { session = null; localStorage.removeItem('matix.session'); return; }
+  const cached = JSON.parse(localStorage.getItem('matix.session') || 'null');
+  if (cloud.isStudentEmail(user.email)) {
+    const matric = cloud.matricOf(user.email);
+    let s = cached && cached.matric === matric ? cached : null;
+    if (navigator.onLine || !s) {
+      try {
+        const r = await cloud.getRoster(matric); const cfg = await cloud.getConfig();
+        if (!r || !r.active) { await cloud.logout(); session = null; localStorage.removeItem('matix.session'); return; }
+        const cls = (await cloud.listClasses().catch(() => [])).find((c) => c.id === r.classId);
+        s = { kind: 'student', matric, name: r.name, classId: r.classId, className: cls?.name || r.classId, semester: cfg.semester || 'S' };
+      } catch (e) { if (!s) throw e; }
+    }
+    session = s; PROFILE = `${s.semester}:${s.matric}`;
+    localStorage.setItem('matix.session', JSON.stringify(s));
+    syncNow();
+  } else {
+    const role = await cloud.staffRole(user);
+    session = { kind: 'staff', ...role, emailVerified: user.emailVerified };
+  }
+}
+async function doLogout() {
+  if (session?.kind === 'student') {
+    const all = await store.allAttempts(PROFILE);
+    const unsynced = Object.values(all).filter((a) => !a.synced).length;
+    if (unsynced) {
+      const ok = await modal(`<h2>Sign out?</h2><p>${unsynced} checked answer(s) have not reached the server yet. They stay on this device and sync next time you sign in here.</p><div class="row"><button class="btn" data-r="no">Stay</button><button class="btn danger" data-r="ok">Sign out</button></div>`);
+      if (ok?.r !== 'ok') return;
+    }
+  }
+  await cloud.logout(); session = null; localStorage.removeItem('matix.session'); location.hash = '#/'; route();
+}
+
+async function viewLogin(msg = '') {
+  document.querySelector('.actionbar')?.remove();
+  $app.innerHTML = `
+  <section class="card hero" style="text-align:center"><h1>MAT112 Practice</h1><p style="color:#cfe0f2;margin:0">Business Mathematics · individual self-learning</p></section>
+  <section class="card" style="max-width:420px;margin:0 auto 14px">
+    <h2>Student sign in</h2>
+    <form id="stuForm" class="fields" autocomplete="on">
+      <div class="field full"><label for="matric">Matric number</label><input id="matric" type="text" inputmode="numeric" autocomplete="username" required></div>
+      <div id="stuMsg" class="small" role="alert" style="color:var(--bad)">${esc(msg)}</div>
+      <button class="btn primary" type="submit">Sign in</button>
+    </form>
+  </section>
+  <details class="card" style="max-width:420px;margin:0 auto"><summary><b>Lecturer / admin</b></summary>
+    <form id="staffForm" class="fields" style="margin-top:12px">
+      <div class="field full"><label for="semail">Email</label><input id="semail" type="email" autocomplete="email" required></div>
+      <div class="field full"><label for="spass">Password</label><input id="spass" type="password" autocomplete="current-password" required minlength="8"></div>
+      <div id="staffMsg" class="small" role="alert"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="submit">Sign in</button>
+        <button class="btn" type="button" id="signupBtn">Create staff account</button><button class="btn" type="button" id="forgotBtn">Forgot password</button></div>
+      <p class="small muted">Staff accounts need a verified email and must be added by the admin.</p>
+    </form></details>`;
+  const busy = (form, on) => form.querySelectorAll('button').forEach((b) => { b.disabled = on; });
+  document.getElementById('stuForm').addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = e.target; busy(f, true); const m = document.getElementById('stuMsg'); m.textContent = 'Signing in…'; m.style.color = 'var(--muted)';
+    try { await cloud.studentLogin(document.getElementById('matric').value); m.textContent = ''; }
+    catch (err) { m.style.color = 'var(--bad)'; m.textContent = err.message; busy(f, false); }
+  });
+  const staffMsg = (t, bad) => { const m = document.getElementById('staffMsg'); m.textContent = t; m.style.color = bad ? 'var(--bad)' : 'var(--ok)'; };
+  document.getElementById('staffForm').addEventListener('submit', async (e) => {
+    e.preventDefault(); busy(e.target, true);
+    try { await cloud.staffLogin(document.getElementById('semail').value, document.getElementById('spass').value); }
+    catch (err) { staffMsg(err.message, true); busy(e.target, false); }
+  });
+  document.getElementById('signupBtn').addEventListener('click', async () => {
+    try { await cloud.staffSignup(document.getElementById('semail').value, document.getElementById('spass').value); staffMsg('Account created. Check your email and click the verification link, then sign in.'); }
+    catch (err) { staffMsg(err.message, true); }
+  });
+  document.getElementById('forgotBtn').addEventListener('click', async () => {
+    try { await cloud.resetStaffPassword(document.getElementById('semail').value); staffMsg('Password reset email sent (if the account exists).'); }
+    catch (err) { staffMsg(err.message, true); }
+  });
+  document.title = 'MATIX · Sign in';
 }
 
 // ---------------- boot ----------------
 netStatus();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
-route();
+if (FIREBASE_ENABLED) {
+  $app.innerHTML = '<div class="loading">Loading…</div>';
+  import('./cloud.js').then((c) => {
+    cloud = c;
+    let first = true;
+    c.onAuth(async (user) => {
+      try { await startSession(user); } catch (e) { console.error(e); session = null; }
+      if (first || true) { first = false; route(); }
+    });
+  }).catch((e) => { console.error(e); $app.innerHTML = '<div class="card"><h2>Cannot start</h2><p class="muted">Please check your connection and reload.</p></div>'; });
+} else route();

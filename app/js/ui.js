@@ -1,0 +1,25 @@
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const BADGE_COLORS = ['#87909b', '#82995e', '#399a78', '#329bba', '#477bcd', '#8860c6', '#bd569b', '#d87537', '#bb9036', '#d4af37'];
+export function medal(i, size = '') {
+  return `<div class="medal ${i < 0 ? 'locked' : ''} ${size}" style="--medal:${BADGE_COLORS[Math.max(i, 0)]}" aria-hidden="true">${i < 0 ? '—' : i + 1}</div>`;
+}
+export function modal(html) {
+  return new Promise((resolve) => {
+    const root = document.getElementById('modal-root');
+    root.innerHTML = `<div class="modal-back"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
+    const done = (v) => { const vals = {}; root.querySelectorAll('[name]').forEach((i) => { vals[i.name] = i.value; }); root.innerHTML = ''; resolve(v === undefined ? null : { r: v, vals }); };
+    root.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => done(b.dataset.r)));
+    (root.querySelector('input,textarea') || root.querySelector('[data-r="ok"]'))?.focus();
+  });
+}
+export function download(name, text, type = 'application/json') {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+export function csv(rows) {
+  const q = (v) => { const s = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  return '\ufeff' + rows.map((r) => r.map(q).join(',')).join('\r\n');
+}
+export const pct = (x, n) => (n ? `${Math.round((100 * x) / n)}%` : '—');

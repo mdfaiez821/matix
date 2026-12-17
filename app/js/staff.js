@@ -1,0 +1,266 @@
+// Lecturer (view-only, own classes) and admin pages. All access is enforced again by Firestore rules.
+import { esc, medal, modal, download, csv, pct } from './ui.js';
+import { BADGES, badgeIndex, vkey } from './model.js';
+import { expectedText } from './checker.js';
+
+let ctx;
+const nav = (role) => `<nav class="card" style="display:flex;gap:6px;flex-wrap:wrap;padding:10px">
+  <a class="btn" href="#/">Classes</a>
+  ${role === 'admin' ? `<a class="btn" href="#/admin/students">Students</a><a class="btn" href="#/admin/classes">Class setup</a>
+  <a class="btn" href="#/admin/lecturers">Lecturers</a><a class="btn" href="#/admin/semester">Semester</a><a class="btn" href="#/admin/selftest">Rules test</a>` : ''}
+  <span style="flex:1"></span><button class="btn danger" id="soBtn">Sign out</button></nav>`;
+
+export async function route(h, c) {
+  ctx = c; const { $app, session } = c;
+  document.querySelector('.actionbar')?.remove();
+  if (session.role === 'unverified') return msgPage('Verify your email', `We sent a verification link to <b>${esc(session.email)}</b>. Click it, then sign out and sign in again.`, true);
+  if (session.role === 'none') return msgPage('No staff access', `<b>${esc(session.email)}</b> is not registered as a lecturer. Ask the admin to add this email.`);
+  try {
+    if (h.startsWith('/class/')) await classPage(h.slice(7));
+    else if (h.startsWith('/student/')) { const [cls, m] = h.slice(9).split('/'); await studentPage(cls, m); }
+    else if (session.role === 'admin' && h === '/admin/students') await adminStudents();
+    else if (session.role === 'admin' && h === '/admin/classes') await adminClasses();
+    else if (session.role === 'admin' && h === '/admin/lecturers') await adminLecturers();
+    else if (session.role === 'admin' && h === '/admin/semester') await adminSemester();
+    else if (session.role === 'admin' && h === '/admin/selftest') await adminSelfTest();
+    else await home();
+  } catch (e) {
+    console.error(e);
+    $app.innerHTML = nav(session.role) + `<div class="card"><h2>Could not load</h2><p class="muted">${esc(e.message)}</p></div>`;
+  }
+  document.getElementById('soBtn')?.addEventListener('click', ctx.logout);
+}
+function msgPage(title, html, resend) {
+  ctx.$app.innerHTML = `<section class="card"><h2>${title}</h2><p>${html}</p>${resend ? '<button class="btn" id="rs">Resend email</button> ' : ''}<button class="btn danger" id="soBtn">Sign out</button></section>`;
+  document.getElementById('rs')?.addEventListener('click', async () => { await ctx.cloud.resendVerification(); document.getElementById('rs').textContent = 'Sent'; });
+}
+async function myClasses() {
+  const all = await ctx.cloud.listClasses();
+  return ctx.session.role === 'admin' ? all : all.filter((c) => (ctx.session.classIds || []).includes(c.id));
+}
+
+// ---------------- classes overview ----------------
+async function home() {
+  const classes = await myClasses();
+  const man = await ctx.getManifest();
+  const stats = await Promise.all(classes.map(async (c) => {
+    const [roster, prog] = await Promise.all([ctx.cloud.classRoster(c.id), ctx.cloud.classProgress(c.id)]);
+    const done = prog.reduce((s, p) => s + (p.done || 0), 0);
+    return { c, n: roster.length, active: prog.filter((p) => p.done).length, avg: roster.length ? done / roster.length / man.total_parents : 0 };
+  }));
+  ctx.$app.innerHTML = nav(ctx.session.role) + `
+  <section class="card"><h1>${ctx.session.role === 'admin' ? 'All classes' : 'My classes'}</h1>
+    <p class="small muted">${esc(ctx.session.email)} · ${ctx.session.role === 'admin' ? 'Admin' : 'Lecturer (view only)'}</p></section>
+  <div class="modules">${stats.map(({ c, n, active, avg }) => `<a class="module" href="#/class/${encodeURIComponent(c.id)}">
+    <span class="num">${esc((c.name || c.id).slice(0, 4))}</span><span><b>${esc(c.name || c.id)}</b><div class="meta">${n} students · ${active} started · average completion ${(avg * 100).toFixed(1)}%</div>
+    <div class="bar"><i style="width:${avg * 100}%"></i></div></span><span class="pct">›</span></a>`).join('') || '<div class="card muted">No classes assigned yet.</div>'}</div>`;
+}
+
+// ---------------- class table ----------------
+async function classPage(classId) {
+  const man = await ctx.getManifest();
+  const [roster, prog, classes] = await Promise.all([ctx.cloud.classRoster(classId), ctx.cloud.classProgress(classId), myClasses()]);
+  const cls = classes.find((c) => c.id === classId) || { id: classId, name: classId };
+  const pm = Object.fromEntries(prog.map((p) => [p.matric, p]));
+  const rows = roster.sort((a, b) => a.name.localeCompare(b.name)).map((r) => ({ r, p: pm[r.matric] || {} }));
+  const modTot = Object.fromEntries(man.modules.map((m) => [m.id, 0]));
+  for (const { p } of rows) for (const [k, v] of Object.entries(p.byModule || {})) modTot[k] = (modTot[k] || 0) + v;
+  ctx.$app.innerHTML = nav(ctx.session.role) + `
+  <div class="crumbs"><a href="#/">Classes</a> › ${esc(cls.name)}</div>
+  <section class="card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><h1>${esc(cls.name)}</h1>
+    <button class="btn" id="exp">Export (Excel CSV)</button></div>
+    <label class="small"><input type="checkbox" id="onlyIdle"> Show only students not started</label></section>
+  <section class="card"><h2>Module completion (class average)</h2>
+    ${man.modules.map((m) => { const v = rows.length ? modTot[m.id] / rows.length / m.parents : 0; return `<div class="small" style="display:grid;grid-template-columns:150px 1fr 50px;gap:8px;align-items:center;margin:4px 0"><span>${esc(m.title.split(':')[0])}</span><div class="bar" style="margin:0"><i style="width:${v * 100}%"></i></div><b>${Math.round(v * 100)}%</b></div>`; }).join('')}</section>
+  <section class="card"><div class="tablewrap"><table class="src" id="tbl"><thead><tr><th>Name</th><th>Matric</th><th>Completed</th><th>Badge</th><th>Final acc.</th><th>Component acc.</th><th>Review</th><th>Last sync</th></tr></thead><tbody>
+  ${rows.map(({ r, p }) => { const bi = badgeIndex(p.done || 0, man.total_parents); return `<tr data-idle="${p.done ? 0 : 1}">
+    <td><a href="#/student/${encodeURIComponent(classId)}/${encodeURIComponent(r.matric)}">${esc(r.name)}</a>${r.active ? '' : ' <span class="chip todo">inactive</span>'}</td><td>${esc(r.matric)}</td>
+    <td>${p.done || 0} / ${man.total_parents} (${((100 * (p.done || 0)) / man.total_parents).toFixed(1)}%)</td><td>${bi < 0 ? '—' : BADGES[bi]}</td>
+    <td>${pct(p.finCorrect || 0, p.fin || 0)}</td><td>${pct(p.compCorrect || 0, p.comp || 0)}</td><td>${p.pending || 0}</td>
+    <td class="small">${p.updatedAt?.toDate ? p.updatedAt.toDate().toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td></tr>`; }).join('')}
+  </tbody></table></div></section>`;
+  document.getElementById('onlyIdle').addEventListener('change', (e) => { for (const tr of document.querySelectorAll('#tbl tbody tr')) tr.style.display = e.target.checked && tr.dataset.idle !== '1' ? 'none' : ''; });
+  document.getElementById('exp').addEventListener('click', () => {
+    const head = ['Name', 'Matric', 'Class', 'Completed', 'Total', 'Completion %', 'Badge', 'Final correct', 'Final evaluated', 'Components correct', 'Components evaluated', 'Awaiting review', ...man.modules.map((m) => m.id)];
+    const body = rows.map(({ r, p }) => { const bi = badgeIndex(p.done || 0, man.total_parents); return [r.name, r.matric, cls.name, p.done || 0, man.total_parents, ((100 * (p.done || 0)) / man.total_parents).toFixed(2), bi < 0 ? '' : BADGES[bi], p.finCorrect || 0, p.fin || 0, p.compCorrect || 0, p.comp || 0, p.pending || 0, ...man.modules.map((m) => (p.byModule || {})[m.id] || 0)]; });
+    download(`MATIX_${cls.name}_${new Date().toISOString().slice(0, 10)}.csv`, csv([head, ...body]), 'text/csv');
+  });
+}
+
+// ---------------- one student (read-only) ----------------
+async function studentPage(classId, matric) {
+  const man = await ctx.getManifest();
+  const [r, attempts] = await Promise.all([ctx.cloud.getRoster(matric), ctx.cloud.studentAttempts(matric, classId)]);
+  const byMod = {};
+  for (const [pid, a] of Object.entries(attempts)) (byMod[pid.split('::')[0]] ||= []).push([pid, a]);
+  const mods = await Promise.all(man.modules.map((m) => ctx.getModule(m.id)));
+  const admin = ctx.session.role === 'admin';
+  ctx.$app.innerHTML = nav(ctx.session.role) + `
+  <div class="crumbs"><a href="#/">Classes</a> › <a href="#/class/${encodeURIComponent(classId)}">${esc(classId)}</a> › ${esc(r?.name || matric)}</div>
+  <section class="card"><h1>${esc(r?.name || matric)}</h1><p class="small muted">${esc(matric)} · ${Object.keys(attempts).length} / ${man.total_parents} questions checked</p></section>
+  ${mods.map((mod) => { const list = (byMod[mod.id] || []).sort((a, b) => (mod.parents.findIndex((p) => p.id === a[0]) - mod.parents.findIndex((p) => p.id === b[0])));
+    return `<details class="card"><summary><b>${esc(mod.title)}</b> — ${list.length}/${mod.parents.length}</summary>
+    ${list.map(([pid, a]) => { const p = mod.parents.find((x) => x.id === pid); if (!p) return '';
+      const comps = Object.entries(a.results || {});
+      return `<div class="panel"><h3><span>Question ${p.n}</span><span class="small muted">${a.at ? new Date(a.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) : ''}</span></h3>
+      <div class="tablewrap"><table class="src"><thead><tr><th>Box</th><th>Answer given</th><th>Result</th><th>Stored answer</th></tr></thead><tbody>
+      ${comps.map(([k, res]) => { const [uid, fid] = k.split('|'); const f = mod.items[uid]?.fields.find((x) => x.id === fid) || (mod.items[uid]?.route?.retrospective?.route_fields || []).find((x) => x.id === fid);
+        const v = a.values?.[k]; return `<tr><td>${esc(uid.split('::').pop())} · ${esc(fid)}</td><td>${esc(typeof v === 'object' ? `${v?.y}y ${v?.m}m` : v)}</td>
+        <td>${res.status === 'correct' ? '<span class="chip done">correct</span>' : res.status === 'pending_review' ? '<span class="chip wait">review</span>' : '<span class="chip" style="background:var(--bad-soft);color:var(--bad)">incorrect</span>'}</td>
+        <td class="small">${f ? esc(expectedText(f)).slice(0, 160) : ''}</td></tr>`; }).join('')}</tbody></table></div>
+      ${admin ? `<button class="btn danger" data-reset="${esc(pid)}" data-mod="${mod.id}">Reset this question (admin)</button>` : ''}</div>`; }).join('') || '<p class="small muted">Nothing checked yet.</p>'}</details>`; }).join('')}`;
+  for (const b of document.querySelectorAll('[data-reset]')) b.addEventListener('click', async () => {
+    const res = await modal(`<h2>Reset this question?</h2><p>The student's checked answer for this question is removed and they can check it once more. This is recorded in the audit log.</p>
+      <div class="field full"><label>Reason (required)</label><input type="text" name="reason"></div>
+      <div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn danger" data-r="ok">Reset</button></div>`);
+    if (res?.r !== 'ok' || !res.vals.reason?.trim()) return;
+    await ctx.cloud.resetAttempt(matric, b.dataset.mod, b.dataset.reset, res.vals.reason.trim());
+    studentPage(classId, matric);
+  });
+}
+
+// ---------------- admin: students ----------------
+function parseRows(text, classes) {
+  const rows = [], errors = [];
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
+    if (!line.trim()) continue;
+    const cells = line.split(/\t|,|;/).map((x) => x.trim());
+    if (i === 0 && /matri/i.test(cells[0])) continue; // header
+    const [matric, name, cls] = cells;
+    if (!/^[A-Za-z0-9]{6,20}$/.test(matric || '') || !name || !cls) { errors.push(`Line ${i + 1}: "${line}"`); continue; }
+    rows.push({ matric: matric.toLowerCase(), name, classId: cls.replace(/[^A-Za-z0-9_-]/g, '').toUpperCase() });
+  }
+  return { rows, errors, newClasses: [...new Set(rows.map((r) => r.classId))].filter((c) => !classes.some((x) => x.id === c)) };
+}
+async function adminStudents() {
+  const [roster, classes, cfg] = await Promise.all([ctx.cloud.listRoster(), ctx.cloud.listClasses(), ctx.cloud.getConfig()]);
+  ctx.$app.innerHTML = nav('admin') + `
+  <section class="card"><h1>Students</h1><p class="small muted">Semester: <b>${esc(cfg.semester || '(not set — set it under Semester)')}</b> · ${roster.length} students registered</p></section>
+  <section class="card"><h2>Import list</h2>
+    <p class="small">Paste one student per line: <code>matric, name, class</code> (from Excel you can copy three columns directly). Password is the matric number. Students are active immediately.</p>
+    <textarea id="imp" style="width:100%;min-height:140px;border:1px solid #c9d2de;border-radius:10px;padding:10px" placeholder="2025123456, NUR AISYAH BINTI ALI, CS1102A"></textarea>
+    <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn primary" id="impBtn">Check & import</button><span id="impMsg" class="small"></span></div></section>
+  <section class="card"><h2>Registered</h2><input id="flt" type="text" placeholder="Search name / matric / class" style="width:100%;min-height:40px;border:1px solid #c9d2de;border-radius:10px;padding:8px;margin-bottom:8px">
+    <div class="tablewrap"><table class="src" id="rt"><thead><tr><th>Matric</th><th>Name</th><th>Class</th><th>Status</th><th></th></tr></thead><tbody>
+    ${roster.sort((a, b) => (a.classId + a.name).localeCompare(b.classId + b.name)).map((r) => `<tr><td>${esc(r.matric)}</td><td>${esc(r.name)}</td><td>${esc(r.classId)}</td>
+      <td>${r.active ? '<span class="chip done">active</span>' : '<span class="chip todo">inactive</span>'}</td>
+      <td><button class="btn" data-act="${esc(r.matric)}" data-on="${r.active ? 0 : 1}">${r.active ? 'Deactivate' : 'Activate'}</button> <button class="btn danger" data-del="${esc(r.matric)}">Delete</button></td></tr>`).join('')}
+    </tbody></table></div></section>`;
+  document.getElementById('flt').addEventListener('input', (e) => { const q = e.target.value.toLowerCase(); for (const tr of document.querySelectorAll('#rt tbody tr')) tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none'; });
+  document.getElementById('impBtn').addEventListener('click', async () => {
+    const { rows, errors, newClasses } = parseRows(document.getElementById('imp').value, classes);
+    const msg = document.getElementById('impMsg');
+    if (!cfg.semester) { msg.textContent = 'Set the semester name first (Semester page).'; msg.style.color = 'var(--bad)'; return; }
+    if (!rows.length) { msg.textContent = errors.length ? `Nothing valid. ${errors.slice(0, 3).join(' ')}` : 'Paste the list first.'; msg.style.color = 'var(--bad)'; return; }
+    const ok = await modal(`<h2>Import ${rows.length} students?</h2>${errors.length ? `<p class="small" style="color:var(--bad)">${errors.length} line(s) skipped: ${esc(errors.slice(0, 3).join(' '))}</p>` : ''}
+      ${newClasses.length ? `<p class="small">New classes will be created: <b>${esc(newClasses.join(', '))}</b></p>` : ''}
+      <p class="small muted">Accounts are created now (about 100 per hour per network). Any not created yet are created automatically at the student's first sign in.</p>
+      <div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn primary" data-r="ok">Import</button></div>`);
+    if (ok?.r !== 'ok') return;
+    for (const c of newClasses) await ctx.cloud.saveClass(c, { name: c, semester: cfg.semester });
+    msg.style.color = 'var(--muted)';
+    const res = await ctx.cloud.importStudents(rows, cfg.semester, (p) => { msg.textContent = p.phase === 'roster' ? `Saving list ${p.done}/${p.total}…` : `Creating accounts ${p.done}/${p.total}…`; });
+    msg.style.color = 'var(--ok)'; msg.textContent = `Done: ${rows.length} registered · ${res.created} accounts created · ${res.existed} already existed · ${res.deferred} will be created at first sign in.`;
+    setTimeout(adminStudents, 2500);
+  });
+  for (const b of document.querySelectorAll('[data-act]')) b.addEventListener('click', async () => { await ctx.cloud.setStudentActive(b.dataset.act, b.dataset.on === '1'); adminStudents(); });
+  for (const b of document.querySelectorAll('[data-del]')) b.addEventListener('click', async () => {
+    const ok = await modal(`<h2>Delete ${esc(b.dataset.del)}?</h2><p>Removes the student, their progress and all checked answers from the database. This cannot be undone.</p><div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn danger" data-r="ok">Delete</button></div>`);
+    if (ok?.r !== 'ok') return;
+    await ctx.cloud.deleteStudent(b.dataset.del, (await ctx.getManifest()).modules.map((m) => m.id)); adminStudents();
+  });
+}
+
+// ---------------- admin: classes & lecturers ----------------
+async function adminClasses() {
+  const [classes, cfg] = await Promise.all([ctx.cloud.listClasses(), ctx.cloud.getConfig()]);
+  ctx.$app.innerHTML = nav('admin') + `<section class="card"><h1>Class setup</h1>
+    <div class="fields"><div class="field"><label for="cid">Class code</label><input id="cid" type="text" placeholder="CS1102A"></div>
+    <div class="field"><label for="cname">Display name</label><input id="cname" type="text" placeholder="CS110 2A"></div></div>
+    <button class="btn primary" id="add" style="margin-top:8px">Save class</button></section>
+    <section class="card"><table class="src"><thead><tr><th>Code</th><th>Name</th><th></th></tr></thead><tbody>
+    ${classes.map((c) => `<tr><td>${esc(c.id)}</td><td>${esc(c.name)}</td><td><button class="btn danger" data-del="${esc(c.id)}">Delete</button></td></tr>`).join('')}</tbody></table></section>`;
+  document.getElementById('add').addEventListener('click', async () => {
+    const id = document.getElementById('cid').value.replace(/[^A-Za-z0-9_-]/g, '').toUpperCase(); if (!id) return;
+    await ctx.cloud.saveClass(id, { name: document.getElementById('cname').value.trim() || id, semester: cfg.semester || '' }); adminClasses();
+  });
+  for (const b of document.querySelectorAll('[data-del]')) b.addEventListener('click', async () => {
+    const ok = await modal(`<h2>Delete class ${esc(b.dataset.del)}?</h2><p class="small">Students stay registered; move them first if needed.</p><div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn danger" data-r="ok">Delete</button></div>`);
+    if (ok?.r === 'ok') { await ctx.cloud.deleteClass(b.dataset.del); adminClasses(); }
+  });
+}
+async function adminLecturers() {
+  const [lects, classes] = await Promise.all([ctx.cloud.listLecturers(), ctx.cloud.listClasses()]);
+  ctx.$app.innerHTML = nav('admin') + `<section class="card"><h1>Lecturers</h1>
+    <p class="small muted">Lecturers can only view their own classes. They create their own password with "Create staff account" on the sign-in page using this exact email, then verify it.</p>
+    <div class="fields"><div class="field"><label for="le">Email</label><input id="le" type="email"></div><div class="field"><label for="ln">Name</label><input id="ln" type="text"></div>
+    <div class="field"><span class="lab">Classes</span><div class="choices">${classes.map((c) => `<label><input type="checkbox" value="${esc(c.id)}" class="lc"> ${esc(c.name)}</label>`).join('') || '<span class="small muted">Create classes first</span>'}</div></div></div>
+    <button class="btn primary" id="add" style="margin-top:8px">Save lecturer</button></section>
+    <section class="card"><table class="src"><thead><tr><th>Email</th><th>Name</th><th>Classes</th><th></th></tr></thead><tbody>
+    ${lects.map((l) => `<tr><td>${esc(l.email)}</td><td>${esc(l.name)}</td><td>${esc((l.classIds || []).join(', '))}</td><td><button class="btn" data-edit="${esc(l.email)}">Edit</button> <button class="btn danger" data-del="${esc(l.email)}">Remove</button></td></tr>`).join('')}</tbody></table></section>`;
+  document.getElementById('add').addEventListener('click', async () => {
+    const e = document.getElementById('le').value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(e)) return;
+    await ctx.cloud.saveLecturer(e, { name: document.getElementById('ln').value.trim(), classIds: [...document.querySelectorAll('.lc:checked')].map((x) => x.value), active: true });
+    adminLecturers();
+  });
+  for (const b of document.querySelectorAll('[data-edit]')) b.addEventListener('click', () => {
+    const l = lects.find((x) => x.email === b.dataset.edit); document.getElementById('le').value = l.email; document.getElementById('ln').value = l.name || '';
+    for (const c of document.querySelectorAll('.lc')) c.checked = (l.classIds || []).includes(c.value); window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  for (const b of document.querySelectorAll('[data-del]')) b.addEventListener('click', async () => { await ctx.cloud.deleteLecturer(b.dataset.del); adminLecturers(); });
+}
+
+// ---------------- admin: semester (D17-11) ----------------
+let exportedThisSession = false;
+async function adminSemester() {
+  const cfg = await ctx.cloud.getConfig();
+  ctx.$app.innerHTML = nav('admin') + `<section class="card"><h1>Semester</h1>
+    <div class="fields"><div class="field"><label for="sem">Current semester name</label><input id="sem" type="text" value="${esc(cfg.semester || '')}" placeholder="MAC2027"></div></div>
+    <button class="btn primary" id="saveSem" style="margin-top:8px">Save</button></section>
+  <section class="card"><h2>1. Download archive</h2><p class="small">Downloads everything for this semester: an Excel-readable CSV summary and a complete JSON backup.</p>
+    <button class="btn" id="exp">Download archive</button> <span id="expMsg" class="small"></span></section>
+  <section class="card"><h2>2. Close semester</h2><p class="small">Deletes all students, progress and checked answers. Classes, lecturers, your admin account and the question bank stay. Only possible after step 1 in this session.</p>
+    <button class="btn danger" id="close" ${exportedThisSession ? '' : 'disabled'}>Close semester…</button> <span id="closeMsg" class="small"></span></section>`;
+  document.getElementById('saveSem').addEventListener('click', async () => { const v = document.getElementById('sem').value.trim(); if (v) { await ctx.cloud.saveConfig({ semester: v }); adminSemester(); } });
+  document.getElementById('exp').addEventListener('click', async () => {
+    const m = document.getElementById('expMsg'); m.textContent = 'Preparing…';
+    const data = await ctx.cloud.exportAll(); const man = await ctx.getManifest(); const sem = cfg.semester || 'semester';
+    const ser = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && typeof v.toDate === 'function' ? v.toDate().toISOString() : v), 1);
+    download(`MATIX_${sem}_full_backup.json`, ser(data));
+    const pm = Object.fromEntries(data.progress.map((p) => [p.id, p]));
+    const head = ['Matric', 'Name', 'Class', 'Active', 'Completed', 'Total', 'Completion %', 'Badge', 'Final correct', 'Final evaluated', 'Components correct', 'Components evaluated', 'Awaiting review', ...man.modules.map((x) => x.id)];
+    const rows = data.roster.map((r) => { const p = pm[r.id] || {}; const bi = badgeIndex(p.done || 0, man.total_parents);
+      return [r.id, r.name, r.classId, r.active, p.done || 0, man.total_parents, ((100 * (p.done || 0)) / man.total_parents).toFixed(2), bi < 0 ? '' : BADGES[bi], p.finCorrect || 0, p.fin || 0, p.compCorrect || 0, p.comp || 0, p.pending || 0, ...man.modules.map((x) => (p.byModule || {})[x.id] || 0)]; });
+    download(`MATIX_${sem}_summary.csv`, csv([head, ...rows]), 'text/csv');
+    const comp = [['Matric', 'Module', 'Question', 'Item', 'Box', 'Answer', 'Result', 'Checked at']];
+    for (const a of data.attempts) for (const [pid, at] of Object.entries(a.parents || {})) for (const [k, r] of Object.entries(at.results || {})) {
+      const [uid, fid] = k.split('|'); comp.push([a.matric, a.module, pid, uid, fid, at.values?.[k], r.status, at.at ? new Date(at.at).toISOString() : '']);
+    }
+    download(`MATIX_${sem}_answers.csv`, csv(comp), 'text/csv');
+    exportedThisSession = true; m.textContent = `Downloaded: ${data.roster.length} students, ${comp.length - 1} answer rows. Keep these files safe.`;
+    document.getElementById('close').disabled = false;
+  });
+  document.getElementById('close').addEventListener('click', async () => {
+    const sem = cfg.semester || '';
+    const r = await modal(`<h2>Close semester ${esc(sem)}?</h2><p>All students, progress and checked answers will be permanently deleted. Type <b>${esc(sem)}</b> to confirm.</p>
+      <div class="field full"><input type="text" name="confirm" autocomplete="off"></div><div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn danger" data-r="ok">Delete all</button></div>`);
+    if (r?.r !== 'ok' || r.vals.confirm !== sem || !sem) { if (r?.r === 'ok') document.getElementById('closeMsg').textContent = 'Name did not match — nothing deleted.'; return; }
+    const n = await ctx.cloud.closeSemester((k) => { document.getElementById('closeMsg').textContent = `Deleting… ${k}`; });
+    document.getElementById('closeMsg').textContent = `Semester closed (${n} records deleted). Set the new semester name above, then import the new list.`;
+  });
+}
+
+// ---------------- admin: rules self-test ----------------
+async function adminSelfTest() {
+  ctx.$app.innerHTML = nav('admin') + `<section class="card"><h1>Security rules self-test</h1>
+    <p class="small">Creates two temporary test students (zztest000001/2) in a temporary class, tries allowed and forbidden actions against the live rules, then deletes the test data. Needs about 2 new accounts the first time.</p>
+    <button class="btn primary" id="run">Run test</button></section><section class="card"><table class="src"><thead><tr><th>Check</th><th>Got</th><th></th></tr></thead><tbody id="out"></tbody></table></section>`;
+  document.getElementById('run').addEventListener('click', async (e) => {
+    e.target.disabled = true; const out = document.getElementById('out'); out.innerHTML = '';
+    try {
+      const res = await ctx.cloud.rulesSelfTest((r) => { out.insertAdjacentHTML('beforeend', `<tr><td>${esc(r.name)}</td><td class="small">${esc(r.got)}</td><td>${r.ok ? '<span class="chip done">PASS</span>' : '<span class="chip" style="background:var(--bad-soft);color:var(--bad)">FAIL</span>'}</td></tr>`); });
+      out.insertAdjacentHTML('beforeend', `<tr><td colspan="3"><b>${res.filter((r) => r.ok).length} / ${res.length} passed</b></td></tr>`);
+    } catch (err) { out.insertAdjacentHTML('beforeend', `<tr><td colspan="3" style="color:var(--bad)">Test could not run: ${esc(err.message)}</td></tr>`); }
+    e.target.disabled = false;
+  });
+}
