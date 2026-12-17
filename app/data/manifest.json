@@ -1,0 +1,127 @@
+{
+ "bank_version": "16D-17A2",
+ "bank_sha256": "ae4cafa0b52d343421e0ad1d22b2fc22c5a5214fb690b1c54198b0a2464963d3",
+ "modules": [
+  {
+   "id": "C1",
+   "title": "Chapter 1: Simple Interest",
+   "order": 1,
+   "parents": 31,
+   "items": 34,
+   "file": "modules/C1.json",
+   "hash": "42c6fde0dc10c4b6",
+   "bytes": 64265
+  },
+  {
+   "id": "C2",
+   "title": "Chapter 2: Promissory Notes & Bank Discount",
+   "order": 2,
+   "parents": 47,
+   "items": 81,
+   "file": "modules/C2.json",
+   "hash": "27be1c68435f821b",
+   "bytes": 133876
+  },
+  {
+   "id": "ASSESSMENT1",
+   "title": "Assessment 1: Quiz Exercise",
+   "order": 3,
+   "parents": 26,
+   "items": 60,
+   "file": "modules/ASSESSMENT1.json",
+   "hash": "2ffb7b5eab21dda4",
+   "bytes": 102050
+  },
+  {
+   "id": "C3",
+   "title": "Chapter 3: Compound Interest",
+   "order": 4,
+   "parents": 39,
+   "items": 41,
+   "file": "modules/C3.json",
+   "hash": "9cfdb6ea10b8d65e",
+   "bytes": 115049
+  },
+  {
+   "id": "C4",
+   "title": "Chapter 4: Annuity",
+   "order": 5,
+   "parents": 50,
+   "items": 80,
+   "file": "modules/C4.json",
+   "hash": "9197285778fe80e8",
+   "bytes": 215690
+  },
+  {
+   "id": "ASSESSMENT2",
+   "title": "Assessment 2: Group Project Exercise",
+   "order": 6,
+   "parents": 15,
+   "items": 42,
+   "file": "modules/ASSESSMENT2.json",
+   "hash": "84cab2d91f555186",
+   "bytes": 106150
+  },
+  {
+   "id": "C5",
+   "title": "Chapter 5: Trade & Cash Discount",
+   "order": 7,
+   "parents": 42,
+   "items": 74,
+   "file": "modules/C5.json",
+   "hash": "9ae5e2a4558c4cf7",
+   "bytes": 145195
+  },
+  {
+   "id": "C6",
+   "title": "Chapter 6: Mark Up & Markdown",
+   "order": 8,
+   "parents": 40,
+   "items": 72,
+   "file": "modules/C6.json",
+   "hash": "c5244ebc7da0ff83",
+   "bytes": 131973
+  },
+  {
+   "id": "C7",
+   "title": "Chapter 7: Installment Purchase",
+   "order": 9,
+   "parents": 50,
+   "items": 92,
+   "file": "modules/C7.json",
+   "hash": "1e96c44b9f4292e2",
+   "bytes": 227105
+  },
+  {
+   "id": "ASSESSMENT3",
+   "title": "Assessment 3: Test Exercise",
+   "order": 10,
+   "parents": 58,
+   "items": 137,
+   "file": "modules/ASSESSMENT3.json",
+   "hash": "52dbcd6363caaa9e",
+   "bytes": 251940
+  },
+  {
+   "id": "C8",
+   "title": "Chapter 8: Depreciation",
+   "order": 11,
+   "parents": 43,
+   "items": 51,
+   "file": "modules/C8.json",
+   "hash": "0956adb684c32552",
+   "bytes": 118192
+  },
+  {
+   "id": "FINAL2026",
+   "title": "Final Exam Exercise",
+   "order": 12,
+   "parents": 30,
+   "items": 44,
+   "file": "modules/FINAL2026.json",
+   "hash": "c89038b81fdfcc5b",
+   "bytes": 93672
+  }
+ ],
+ "total_parents": 471
+}
