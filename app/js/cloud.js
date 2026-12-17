@@ -17,7 +17,7 @@ export const attemptDocId = (matric, module) => `${normMatric(matric)}__${module
 
 const app = initializeApp(firebaseConfig);
 export const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence] });
-export const db = initializeFirestore(app, { localCache: memoryLocalCache() });
+export const db = initializeFirestore(app, { localCache: memoryLocalCache(), experimentalAutoDetectLongPolling: true }); // long-polling fallback for campus/antivirus proxies
 
 export function onAuth(cb) { return onAuthStateChanged(auth, cb); }
 export const logout = () => signOut(auth);

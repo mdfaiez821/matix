@@ -23,3 +23,21 @@ export function csv(rows) {
   return '\ufeff' + rows.map((r) => r.map(q).join(',')).join('\r\n');
 }
 export const pct = (x, n) => (n ? `${Math.round((100 * x) / n)}%` : '—');
+
+// Small status toast; errors stay until tapped.
+export function toast(msg, kind = 'ok') {
+  let root = document.getElementById('toasts');
+  if (!root) { root = document.createElement('div'); root.id = 'toasts'; root.setAttribute('role', 'status'); root.setAttribute('aria-live', 'polite'); document.body.appendChild(root); }
+  const el = document.createElement('div'); el.className = `toast ${kind}`; el.textContent = msg;
+  el.addEventListener('click', () => el.remove()); root.appendChild(el);
+  if (kind !== 'err') setTimeout(() => el.remove(), 3500);
+}
+// Run a button action with a busy state, a success message and a visible error.
+export async function act(btn, fn, okMsg) {
+  const label = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = 'Working…'; }
+  const slow = setTimeout(() => toast('Still waiting for the server… check your internet connection (it will finish when the connection returns).', 'err'), 15000);
+  try { const r = await fn(); clearTimeout(slow); if (okMsg) toast(okMsg, 'ok'); return r; }
+  catch (e) { clearTimeout(slow); console.error(e); toast(`Not done: ${e?.code ? e.code + ' — ' : ''}${e?.message || e}`, 'err'); return undefined; }
+  finally { if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = label; } }
+}
+window.addEventListener('unhandledrejection', (e) => { const m = e.reason?.message || String(e.reason); if (!/sync/i.test(m)) toast(`Error: ${m}`, 'err'); });

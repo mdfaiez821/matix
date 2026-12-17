@@ -144,3 +144,6 @@ table.src th { background: #f1f4f8; }
 .sym .katex { font-size: 1.08em; }
 main:focus, main:focus-visible { outline: none; }
 @media (min-width: 761px) { .field { grid-template-columns: 220px minmax(0, 380px); } .field.full { grid-template-columns: 1fr; } }
+#toasts { position: fixed; z-index: 60; left: 50%; transform: translateX(-50%); bottom: 90px; display: grid; gap: 8px; width: min(92vw, 520px); }
+.toast { padding: 12px 14px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.18); font-size: 14px; cursor: pointer; }
+.toast.ok { background: #0f5132; color: #fff; } .toast.err { background: #8a1f1f; color: #fff; }

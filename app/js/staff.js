@@ -1,5 +1,5 @@
 // Lecturer (view-only, own classes) and admin pages. All access is enforced again by Firestore rules.
-import { esc, medal, modal, download, csv, pct } from './ui.js';
+import { esc, medal, modal, download, csv, pct, act, toast } from './ui.js';
 import { BADGES, badgeIndex, vkey } from './model.js';
 import { expectedText } from './checker.js';
 
@@ -114,8 +114,7 @@ async function studentPage(classId, matric) {
       <div class="field full"><label>Reason (required)</label><input type="text" name="reason"></div>
       <div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn danger" data-r="ok">Reset</button></div>`);
     if (res?.r !== 'ok' || !res.vals.reason?.trim()) return;
-    await ctx.cloud.resetAttempt(matric, b.dataset.mod, b.dataset.reset, res.vals.reason.trim());
-    studentPage(classId, matric);
+    if (await act(b, () => ctx.cloud.resetAttempt(matric, b.dataset.mod, b.dataset.reset, res.vals.reason.trim()).then(() => true), 'Question reset')) studentPage(classId, matric);
   });
 }
 
@@ -157,17 +156,20 @@ async function adminStudents() {
       <p class="small muted">Accounts are created now (about 100 per hour per network). Any not created yet are created automatically at the student's first sign in.</p>
       <div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn primary" data-r="ok">Import</button></div>`);
     if (ok?.r !== 'ok') return;
-    for (const c of newClasses) await ctx.cloud.saveClass(c, { name: c, semester: cfg.semester });
-    msg.style.color = 'var(--muted)';
-    const res = await ctx.cloud.importStudents(rows, cfg.semester, (p) => { msg.textContent = p.phase === 'roster' ? `Saving list ${p.done}/${p.total}…` : `Creating accounts ${p.done}/${p.total}…`; });
+    const res = await act(document.getElementById('impBtn'), async () => {
+      for (const c of newClasses) await ctx.cloud.saveClass(c, { name: c, semester: cfg.semester });
+      msg.style.color = 'var(--muted)';
+      return ctx.cloud.importStudents(rows, cfg.semester, (p) => { msg.textContent = p.phase === 'roster' ? `Saving list ${p.done}/${p.total}…` : `Creating accounts ${p.done}/${p.total}…`; });
+    });
+    if (!res) { msg.textContent = 'Import stopped — see the red message.'; msg.style.color = 'var(--bad)'; return; }
     msg.style.color = 'var(--ok)'; msg.textContent = `Done: ${rows.length} registered · ${res.created} accounts created · ${res.existed} already existed · ${res.deferred} will be created at first sign in.`;
-    setTimeout(adminStudents, 2500);
+    setTimeout(adminStudents, 3000);
   });
-  for (const b of document.querySelectorAll('[data-act]')) b.addEventListener('click', async () => { await ctx.cloud.setStudentActive(b.dataset.act, b.dataset.on === '1'); adminStudents(); });
+  for (const b of document.querySelectorAll('[data-act]')) b.addEventListener('click', async () => { if (await act(b, () => ctx.cloud.setStudentActive(b.dataset.act, b.dataset.on === '1').then(() => true), 'Updated')) adminStudents(); });
   for (const b of document.querySelectorAll('[data-del]')) b.addEventListener('click', async () => {
     const ok = await modal(`<h2>Delete ${esc(b.dataset.del)}?</h2><p>Removes the student, their progress and all checked answers from the database. This cannot be undone.</p><div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn danger" data-r="ok">Delete</button></div>`);
     if (ok?.r !== 'ok') return;
-    await ctx.cloud.deleteStudent(b.dataset.del, (await ctx.getManifest()).modules.map((m) => m.id)); adminStudents();
+    if (await act(b, async () => { await ctx.cloud.deleteStudent(b.dataset.del, (await ctx.getManifest()).modules.map((m) => m.id)); return true; }, 'Student deleted')) adminStudents();
   });
 }
 
@@ -180,13 +182,14 @@ async function adminClasses() {
     <button class="btn primary" id="add" style="margin-top:8px">Save class</button></section>
     <section class="card"><table class="src"><thead><tr><th>Code</th><th>Name</th><th></th></tr></thead><tbody>
     ${classes.map((c) => `<tr><td>${esc(c.id)}</td><td>${esc(c.name)}</td><td><button class="btn danger" data-del="${esc(c.id)}">Delete</button></td></tr>`).join('')}</tbody></table></section>`;
-  document.getElementById('add').addEventListener('click', async () => {
-    const id = document.getElementById('cid').value.replace(/[^A-Za-z0-9_-]/g, '').toUpperCase(); if (!id) return;
-    await ctx.cloud.saveClass(id, { name: document.getElementById('cname').value.trim() || id, semester: cfg.semester || '' }); adminClasses();
+  document.getElementById('add').addEventListener('click', async (e) => {
+    const id = document.getElementById('cid').value.replace(/[^A-Za-z0-9_-]/g, '').toUpperCase(); if (!id) { toast('Enter a class code', 'err'); return; }
+    const ok = await act(e.currentTarget, () => ctx.cloud.saveClass(id, { name: document.getElementById('cname').value.trim() || id, semester: cfg.semester || '' }).then(() => true), `Class ${id} saved`);
+    if (ok) adminClasses();
   });
   for (const b of document.querySelectorAll('[data-del]')) b.addEventListener('click', async () => {
     const ok = await modal(`<h2>Delete class ${esc(b.dataset.del)}?</h2><p class="small">Students stay registered; move them first if needed.</p><div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn danger" data-r="ok">Delete</button></div>`);
-    if (ok?.r === 'ok') { await ctx.cloud.deleteClass(b.dataset.del); adminClasses(); }
+    if (ok?.r === 'ok' && await act(b, () => ctx.cloud.deleteClass(b.dataset.del).then(() => true), 'Class deleted')) adminClasses();
   });
 }
 async function adminLecturers() {
@@ -198,16 +201,16 @@ async function adminLecturers() {
     <button class="btn primary" id="add" style="margin-top:8px">Save lecturer</button></section>
     <section class="card"><table class="src"><thead><tr><th>Email</th><th>Name</th><th>Classes</th><th></th></tr></thead><tbody>
     ${lects.map((l) => `<tr><td>${esc(l.email)}</td><td>${esc(l.name)}</td><td>${esc((l.classIds || []).join(', '))}</td><td><button class="btn" data-edit="${esc(l.email)}">Edit</button> <button class="btn danger" data-del="${esc(l.email)}">Remove</button></td></tr>`).join('')}</tbody></table></section>`;
-  document.getElementById('add').addEventListener('click', async () => {
-    const e = document.getElementById('le').value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(e)) return;
-    await ctx.cloud.saveLecturer(e, { name: document.getElementById('ln').value.trim(), classIds: [...document.querySelectorAll('.lc:checked')].map((x) => x.value), active: true });
-    adminLecturers();
+  document.getElementById('add').addEventListener('click', async (ev) => {
+    const e = document.getElementById('le').value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(e)) { toast('Enter a valid email', 'err'); return; }
+    const ok = await act(ev.currentTarget, () => ctx.cloud.saveLecturer(e, { name: document.getElementById('ln').value.trim(), classIds: [...document.querySelectorAll('.lc:checked')].map((x) => x.value), active: true }).then(() => true), `Lecturer ${e} saved`);
+    if (ok) adminLecturers();
   });
   for (const b of document.querySelectorAll('[data-edit]')) b.addEventListener('click', () => {
     const l = lects.find((x) => x.email === b.dataset.edit); document.getElementById('le').value = l.email; document.getElementById('ln').value = l.name || '';
     for (const c of document.querySelectorAll('.lc')) c.checked = (l.classIds || []).includes(c.value); window.scrollTo({ top: 0, behavior: 'smooth' });
   });
-  for (const b of document.querySelectorAll('[data-del]')) b.addEventListener('click', async () => { await ctx.cloud.deleteLecturer(b.dataset.del); adminLecturers(); });
+  for (const b of document.querySelectorAll('[data-del]')) b.addEventListener('click', async () => { if (await act(b, () => ctx.cloud.deleteLecturer(b.dataset.del).then(() => true), 'Lecturer removed')) adminLecturers(); });
 }
 
 // ---------------- admin: semester (D17-11) ----------------
@@ -221,8 +224,12 @@ async function adminSemester() {
     <button class="btn" id="exp">Download archive</button> <span id="expMsg" class="small"></span></section>
   <section class="card"><h2>2. Close semester</h2><p class="small">Deletes all students, progress and checked answers. Classes, lecturers, your admin account and the question bank stay. Only possible after step 1 in this session.</p>
     <button class="btn danger" id="close" ${exportedThisSession ? '' : 'disabled'}>Close semester…</button> <span id="closeMsg" class="small"></span></section>`;
-  document.getElementById('saveSem').addEventListener('click', async () => { const v = document.getElementById('sem').value.trim(); if (v) { await ctx.cloud.saveConfig({ semester: v }); adminSemester(); } });
-  document.getElementById('exp').addEventListener('click', async () => {
+  document.getElementById('saveSem').addEventListener('click', async (e) => {
+    const v = document.getElementById('sem').value.trim(); if (!v) { toast('Enter a semester name first', 'err'); return; }
+    const ok = await act(e.currentTarget, () => ctx.cloud.saveConfig({ semester: v }).then(() => true), `Semester saved: ${v}`);
+    if (ok) adminSemester();
+  });
+  document.getElementById('exp').addEventListener('click', (ev) => act(ev.currentTarget, async () => {
     const m = document.getElementById('expMsg'); m.textContent = 'Preparing…';
     const data = await ctx.cloud.exportAll(); const man = await ctx.getManifest(); const sem = cfg.semester || 'semester';
     const ser = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && typeof v.toDate === 'function' ? v.toDate().toISOString() : v), 1);
@@ -239,13 +246,14 @@ async function adminSemester() {
     download(`MATIX_${sem}_answers.csv`, csv(comp), 'text/csv');
     exportedThisSession = true; m.textContent = `Downloaded: ${data.roster.length} students, ${comp.length - 1} answer rows. Keep these files safe.`;
     document.getElementById('close').disabled = false;
-  });
+  }));
   document.getElementById('close').addEventListener('click', async () => {
     const sem = cfg.semester || '';
     const r = await modal(`<h2>Close semester ${esc(sem)}?</h2><p>All students, progress and checked answers will be permanently deleted. Type <b>${esc(sem)}</b> to confirm.</p>
       <div class="field full"><input type="text" name="confirm" autocomplete="off"></div><div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn danger" data-r="ok">Delete all</button></div>`);
     if (r?.r !== 'ok' || r.vals.confirm !== sem || !sem) { if (r?.r === 'ok') document.getElementById('closeMsg').textContent = 'Name did not match — nothing deleted.'; return; }
-    const n = await ctx.cloud.closeSemester((k) => { document.getElementById('closeMsg').textContent = `Deleting… ${k}`; });
+    const n = await act(document.getElementById('close'), () => ctx.cloud.closeSemester((k) => { document.getElementById('closeMsg').textContent = `Deleting… ${k}`; }));
+    if (n === undefined) return;
     document.getElementById('closeMsg').textContent = `Semester closed (${n} records deleted). Set the new semester name above, then import the new list.`;
   });
 }
