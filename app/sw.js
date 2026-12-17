@@ -1,5 +1,5 @@
 // Offline support: app shell is precached; question data is cached on first use.
-const VERSION = 'matix-b3';
+const VERSION = 'matix-b4';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/checker.js', 'js/lfs.js', 'js/model.js', 'js/store.js',
   'js/firebase-config.js', 'js/cloud.js', 'js/sync.js', 'js/ui.js', 'js/staff.js', 'vendor/firebase/firebase.mjs', 'vendor/katex/katex.min.js', 'vendor/katex/katex.min.css', 'icons/icon.svg', 'manifest.webmanifest'];
 

@@ -65,6 +65,10 @@ export async function staffSignup(email, password) {
 export const resendVerification = () => sendEmailVerification(auth.currentUser);
 export async function resetStaffPassword(email) { try { await sendPasswordResetEmail(auth, email.trim()); } catch (e) { throw friendly(e); } }
 export async function staffRole(user) {
+  // After clicking the verification link the saved login token still says "not verified" until it is
+  // refreshed; the security rules read the token, so refresh it before deciding the role.
+  try { await user.reload(); await user.getIdToken(true); } catch {}
+  user = auth.currentUser || user;
   const email = user.email.toLowerCase();
   const cfg = await getConfig();
   if ((cfg.adminEmails || []).map((x) => x.toLowerCase()).includes(email) && user.emailVerified) return { role: 'admin', email };
@@ -215,12 +219,15 @@ export async function closeSemester(onProgress) {
 // Uses two throw-away test students in a test class. Each check must be DENIED or ALLOWED as expected.
 export async function rulesSelfTest(log) {
   const A = 'zztest000001', B = 'zztest000002', cls = 'ZZRULETEST';
+  const tok = await auth.currentUser.getIdTokenResult(true);
+  log?.({ name: `Admin token: ${tok.claims.email} · email_verified = ${tok.claims.email_verified}`, ok: tok.claims.email_verified === true, got: 'info' });
   const results = []; const expect = async (name, want, fn) => {
     try { await fn(); results.push({ name, ok: want === 'allow', got: 'allowed' }); }
     catch (e) { results.push({ name, ok: want === 'deny' && /permission|insufficient/i.test(e.message || e.code), got: e.code || e.message }); }
     log?.(results[results.length - 1]);
   };
-  await setDoc(doc(db, 'classes', cls), { name: 'Rules self-test', semester: 'test' });
+  try { await setDoc(doc(db, 'classes', cls), { name: 'Rules self-test', semester: 'test' }); }
+  catch (e) { throw new Error(`Admin write was refused (${e.code || e.message}). Check that the latest firestore.rules is published and contains pleomaxcorporation@gmail.com, and that the admin email is verified.`); }
   for (const m of [A, B]) await setDoc(doc(db, 'roster', m), { name: 'Test ' + m, classId: cls, active: true, semester: 'test' });
   const sec = initializeApp(firebaseConfig, 'rt-' + Date.now());
   const sAuth = initializeAuth(sec, { persistence: inMemoryPersistence });
