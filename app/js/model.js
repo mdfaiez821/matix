@@ -70,7 +70,7 @@ export function checkParent(model, values) {
   const results = {};
   for (const { uid, f } of requiredFields(model, values)) {
     const r = checkField(f, values[vkey(uid, f.id)]);
-    results[vkey(uid, f.id)] = { status: r.status, final: !!f.final, via: r.via };
+    results[vkey(uid, f.id)] = r.via ? { status: r.status, final: !!f.final, via: r.via } : { status: r.status, final: !!f.final };
   }
   return { ok: true, results };
 }

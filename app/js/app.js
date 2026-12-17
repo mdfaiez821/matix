@@ -5,8 +5,10 @@ import { stageTex, symTex } from './lfs.js';
 import {
   vkey, routeKey, subLabel, itemFields, parentModel, validateParent, checkParent, summarize, readonlyValue, BADGES, badgeIndex,
 } from './model.js';
-import { esc, medal, modal } from './ui.js';
-import { FIREBASE_ENABLED } from './firebase-config.js';
+import { esc, medal, modal, setChrome } from './ui.js';
+import { FIREBASE_ENABLED as FB } from './firebase-config.js';
+// local design preview only (http://localhost/?preview): runs without login, data stays in the browser
+const FIREBASE_ENABLED = FB && !(location.hostname === 'localhost' && new URLSearchParams(location.search).has('preview'));
 import { runSync } from './sync.js';
 
 let PROFILE = 'local-demo';
@@ -36,29 +38,40 @@ window.addEventListener('hashchange', route);
 window.addEventListener('online', netStatus);
 window.addEventListener('offline', netStatus);
 function netStatus() {
-  const el = document.getElementById('net');
+  const el = document.getElementById('net'); if (!el) return;
   el.textContent = navigator.onLine ? '' : 'Offline — practice continues';
-  el.className = 'net' + (navigator.onLine ? '' : ' off');
+}
+function studentChrome(active) {
+  const nav = [['/', 'Home', '⌂'], ['/progress', 'My Progress', '★', 'Progress'], ['/about', 'Help', '?']];
+  setChrome({
+    title: 'Student Portal',
+    sub: session ? `${session.name || session.matric} · ${session.className || session.classId || ''}` : 'Preview mode — saved on this device only',
+    nav, active, foot: session ? `MAT112 · ${session.semester || ''}` : 'MAT112 · preview',
+    actions: `<span class="small muted" id="syncstate">${session ? esc(syncText()) : ''}</span>${session ? '<button type="button" class="btn" id="tbSync">Sync</button><button type="button" class="btn" id="tbOut">Logout</button>' : ''}`,
+  });
+  document.getElementById('tbSync')?.addEventListener('click', () => syncNow(true));
+  document.getElementById('tbOut')?.addEventListener('click', doLogout);
+  netStatus();
 }
 async function route() {
   const h = decodeURIComponent(location.hash.slice(1) || '/');
-  renderUserChip();
   try {
-    if (FIREBASE_ENABLED && !session) { await viewLogin(); return; }
+    if (FIREBASE_ENABLED && !session) { setChrome({ guest: true }); await viewLogin(); return; }
     if (session?.kind === 'staff') { const staff = await import('./staff.js'); await staff.route(h, { $app, cloud, session, getManifest, getModule, logout: doLogout }); return; }
-    if (h.startsWith('/m/')) await viewModule(h.slice(3));
-    else if (h.startsWith('/p/')) await viewParent(h.slice(3));
-    else if (h === '/about') await viewAbout();
-    else await viewDashboard();
+    if (h.startsWith('/m/')) { studentChrome('/'); await viewModule(h.slice(3)); }
+    else if (h.startsWith('/p/')) { studentChrome('/'); await viewParent(h.slice(3)); }
+    else if (h === '/progress') { studentChrome('/progress'); await viewProgress(); }
+    else if (h === '/about') { studentChrome('/about'); await viewAbout(); }
+    else { studentChrome('/'); await viewDashboard(); }
   } catch (e) {
     console.error(e);
-    $app.innerHTML = `<div class="card"><h2>Something went wrong</h2><p class="muted">${esc(e.message)}</p><a class="btn" href="#/">Back to dashboard</a></div>`;
+    $app.innerHTML = `<div class="card stack"><h2>Something went wrong</h2><p class="muted">${esc(e.message)}</p><div><a class="btn" href="#/">Back to home</a></div></div>`;
   }
   $app.focus({ preventScroll: true });
   if (!h.startsWith('/p/')) document.querySelector('.actionbar')?.remove();
 }
 
-// ---------------- dashboard ----------------
+// ---------------- home ----------------
 async function progressData() {
   const man = await getManifest();
   const attempts = await store.allAttempts(PROFILE);
@@ -71,75 +84,77 @@ async function progressData() {
   const done = Object.keys(attempts).length;
   return { man, attempts, byMod, done, total: man.total_parents, tot };
 }
+const pctTxt = (x, n) => (n ? `${Math.round((100 * x) / n)}%` : '—');
+const modTag = (m) => (m.id.startsWith('C') ? `Chapter ${m.id.slice(1)}` : m.id.startsWith('FINAL') ? 'Final Exam' : `Assessment ${m.id.slice(-1)}`);
+const modName = (m) => m.title.split(': ').slice(1).join(': ') || m.title;
 async function viewDashboard() {
-  const { man, byMod, done, total, tot, attempts } = await progressData();
+  const { man, byMod, done, total, tot } = await progressData();
   const pct = (100 * done) / total; const bi = badgeIndex(done, total);
-  const pctTxt = (x, n) => (n ? `${Math.round((100 * x) / n)}%` : '—');
   let next = null;
   for (const m of man.modules) if ((byMod[m.id] || 0) < m.parents) { next = m; break; }
   $app.innerHTML = `
-  ${session ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px">
-     <div><b>${esc(session.name || session.matric)}</b><div class="small muted">${esc(session.matric)} · ${esc(session.className || session.classId || '')}</div></div>
-     <div class="small muted" id="syncstate">${syncText()}</div></div>`
-    : '<div class="notice">Preview mode — answers are saved on this device only.</div>'}
-  <section class="card hero">
-    <div class="row">${medal(bi)}
-      <div style="flex:1">
-        <small>YOUR ACHIEVEMENT</small>
-        <h1>${bi < 0 ? 'Unranked' : BADGES[bi]}</h1>
-        <div>${done} / ${total} questions completed · ${pct.toFixed(1)}%</div>
-        <div class="bar" role="progressbar" aria-valuenow="${pct.toFixed(0)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
-      </div>
-    </div>
-    <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
-      ${next ? `<a class="btn gold" href="#/m/${next.id}">${done ? 'Continue' : 'Start'}: ${esc(next.title.split(':')[0])}</a>` : ''}
-      <a class="btn ghost" href="#/about">Badges</a>
-    </div>
-  </section>
+  <div class="hero"><div><div class="eyebrow">${esc(session?.semester || 'MAT112 · Business Mathematics')}</div><h1>My Learning</h1>
+    <p>${session ? `${esc(session.name || session.matric)} · ${esc(session.className || session.classId || '')}` : 'Preview mode — answers are saved on this device only'}</p></div>
+    <div class="row">${medal(bi)}<div><div class="eyebrow">Badge</div><b style="font-size:18px">${bi < 0 ? 'Unranked' : BADGES[bi]}</b><div class="small" style="color:#d4e4f6">${done} / ${total} · ${pct.toFixed(1)}%</div></div></div></div>
   <div class="stats">
-    <div class="stat"><b>${done}</b><span>Questions completed</span></div>
-    <div class="stat"><b>${pctTxt(tot.finCorrect, tot.fin)}</b><span>Final answer accuracy (${tot.finCorrect}/${tot.fin})</span></div>
-    <div class="stat"><b>${pctTxt(tot.compCorrect, tot.comp)}</b><span>Component accuracy (${tot.compCorrect}/${tot.comp})</span></div>
-    <div class="stat"><b>${tot.pending}</b><span>Awaiting lecturer review</span></div>
+    <div class="card stat"><small>Questions completed</small><strong>${done}</strong><small>of ${total}</small></div>
+    <div class="card stat"><small>Final answer accuracy</small><strong>${pctTxt(tot.finCorrect, tot.fin)}</strong><small>${tot.finCorrect} / ${tot.fin} correct</small></div>
+    <div class="card stat"><small>Component accuracy</small><strong>${pctTxt(tot.compCorrect, tot.comp)}</strong><small>${tot.compCorrect} / ${tot.comp} correct</small></div>
   </div>
-  <h2>Modules</h2>
-  <div class="modules">
-  ${man.modules.map((m, i) => {
-    const d = byMod[m.id] || 0, p = (100 * d) / m.parents;
-    const [tag, rest] = m.title.split(': ');
-    return `<a class="module ${m.id.startsWith('ASSESS') || m.id.startsWith('FINAL') ? 'assess' : ''}" href="#/m/${m.id}">
-      <span class="num">${m.id.startsWith('C') ? m.id : m.id.startsWith('FINAL') ? 'FE' : 'A' + m.id.slice(-1)}</span>
-      <span><b>${esc(rest || tag)}</b><div class="meta">${esc(tag)} · ${m.parents} questions</div><div class="bar"><i style="width:${p}%"></i></div></span>
-      <span class="pct">${d}/${m.parents}</span></a>`;
+  ${next ? `<div class="card row between"><div><div class="eyebrow">Continue</div><h3>${esc(modTag(next))} · ${esc(modName(next))}</h3><small>${byMod[next.id] || 0} of ${next.parents} questions completed</small></div><a class="btn primary" href="#/m/${next.id}">${done ? 'Continue' : 'Start'}</a></div>` : ''}
+  <div class="grid">
+  ${man.modules.map((m) => {
+    const d = byMod[m.id] || 0, p = (100 * d) / m.parents, full = d === m.parents;
+    return `<div class="card chapter"><div class="row between"><span class="eyebrow">${esc(modTag(m))}</span><span class="pill ${full ? 'on' : d ? 'blue' : ''}">${full ? 'Completed' : `${d} / ${m.parents}`}</span></div>
+      <h3>${esc(modName(m))}</h3><div class="progress"><i style="width:${p}%"></i></div><small>${m.parents} questions</small>
+      <div><a class="btn ${d && !full ? 'primary' : full ? '' : 'primary'}" href="#/m/${m.id}">${full ? 'Review' : d ? 'Continue' : 'Open'}</a></div></div>`;
   }).join('')}
   </div>`;
-  document.title = 'MATIX · Dashboard';
+  document.title = 'MATIX · Home';
   idlePrefetch();
 }
 function idlePrefetch() { // warm the offline cache for every module once
   (window.requestIdleCallback || setTimeout)(async () => { for (const m of (await getManifest()).modules) getModule(m.id).catch(() => {}); });
 }
+async function viewProgress() {
+  const { man, byMod, done, total, tot } = await progressData(); const bi = badgeIndex(done, total);
+  $app.innerHTML = `
+  <div class="sectionhead"><div><div class="eyebrow">${esc(session?.className || 'MAT112')}</div><h1>My Progress</h1></div></div>
+  <div class="card row">${medal(bi)}<div style="flex:1"><div class="eyebrow">Current badge</div><h2>${bi < 0 ? 'Unranked' : BADGES[bi]}</h2>
+    <small>${done} of ${total} questions completed (${((100 * done) / total).toFixed(1)}%)</small><div class="progress" style="margin-top:6px"><i style="width:${(100 * done) / total}%"></i></div></div></div>
+  <div class="stats">
+    <div class="card stat"><small>Final answer accuracy</small><strong>${pctTxt(tot.finCorrect, tot.fin)}</strong><small>${tot.finCorrect} / ${tot.fin}</small></div>
+    <div class="card stat"><small>Component accuracy</small><strong>${pctTxt(tot.compCorrect, tot.comp)}</strong><small>${tot.compCorrect} / ${tot.comp}</small></div>
+    <div class="card stat"><small>Awaiting lecturer review</small><strong>${tot.pending}</strong><small>theory / reasons</small></div>
+  </div>
+  <div class="card tablewrap"><table><thead><tr><th>Module</th><th>Completed</th><th>Progress</th></tr></thead><tbody>
+  ${man.modules.map((m) => { const d = byMod[m.id] || 0; return `<tr><td><a href="#/m/${m.id}">${esc(modTag(m))} · ${esc(modName(m))}</a></td><td>${d} / ${m.parents}</td><td style="min-width:120px"><div class="progress"><i style="width:${(100 * d) / m.parents}%"></i></div></td></tr>`; }).join('')}
+  </tbody></table></div>
+  <div class="card stack"><h2>Badges</h2><small>Badges follow the share of questions you have completed, not accuracy.</small>
+    <div class="badgegrid">${BADGES.map((n, j) => `<div class="badgebox">${medal(j <= bi ? j : -1)}<b>${n}</b><span class="muted">${j === 0 ? '1–9' : j === 9 ? '90–100' : `${j * 10}–${j * 10 + 9}`}%</span></div>`).join('')}</div></div>`;
+  document.title = 'MATIX · My Progress';
+}
 
 // ---------------- module ----------------
 function previewText(p) {
-  const b = p.blocks[0]; return (b?.text || '').replace(/\s+/g, ' ').slice(0, 140);
+  const b = p.blocks[0]; return (b?.text || '').replace(/\s+/g, ' ').slice(0, 160);
 }
 async function viewModule(id) {
-  const mod = await getModule(id);
+  const mod = await getModule(id); const man = await getManifest(); const mm = man.modules.find((x) => x.id === id);
   const attempts = await store.allAttempts(PROFILE);
   const drafts = await Promise.all(mod.parents.map((p) => store.getDraft(PROFILE, p.id)));
   const done = mod.parents.filter((p) => attempts[p.id]).length;
   $app.innerHTML = `
-  <div class="crumbs"><a href="#/">Dashboard</a> › ${esc(mod.title.split(':')[0])}</div>
-  <section class="card"><h1>${esc(mod.title)}</h1>
-    <div class="muted small">${done} of ${mod.parents.length} questions completed</div>
-    <div class="bar"><i style="width:${(100 * done) / mod.parents.length}%"></i></div></section>
+  <div class="sectionhead"><div><div class="eyebrow">${esc(modTag(mm))}</div><h1>${esc(modName(mm))}</h1></div><a class="btn" href="#/">Back</a></div>
+  <div class="card stack"><div class="row between"><small>${done} of ${mod.parents.length} questions completed</small><span class="pill ${done === mod.parents.length ? 'on' : ''}">${Math.round((100 * done) / mod.parents.length)}%</span></div>
+    <div class="progress"><i style="width:${(100 * done) / mod.parents.length}%"></i></div></div>
   <div class="plist">
   ${mod.parents.map((p, i) => {
     const a = attempts[p.id]; const s = a ? summarize(a.results) : null;
-    const chip = a ? (s.pending ? '<span class="chip wait">Submitted</span>' : '<span class="chip done">Completed</span>')
-      : (drafts[i] && Object.keys(drafts[i].values || {}).length ? '<span class="chip draft">In progress</span>' : '<span class="chip todo">Not attempted</span>');
-    return `<a class="pitem" href="#/p/${encodeURIComponent(p.id)}"><span class="n">${p.n}</span><span class="t">${esc(previewText(p))}</span>${chip}</a>`;
+    const draft = drafts[i] && Object.keys(drafts[i].values || {}).length;
+    const pill = a ? (s.pending ? '<span class="pill warn">Submitted</span>' : '<span class="pill on">Completed</span>') : draft ? '<span class="pill blue">In progress</span>' : '<span class="pill">Not attempted</span>';
+    return `<div class="card activity"><div style="min-width:0"><div class="row"><h3>Question ${p.n}</h3>${pill}</div><div class="t">${esc(previewText(p))}</div></div>
+      <a class="btn ${a ? '' : 'primary'}" href="#/p/${encodeURIComponent(p.id)}">${a ? 'Review' : draft ? 'Continue' : 'Open'}</a></div>`;
   }).join('')}
   </div>`;
   document.title = `MATIX · ${mod.title}`;
@@ -326,17 +341,17 @@ function parentBody(st) {
   const visuals = parent.visuals.map((v) => sourceTable(mod.visuals[v])).join('');
   let html = '';
   if (parent.layout) {
-    for (const b of parent.blocks) html += b.kind === 'prompt' ? `<p class="prompt">${esc(b.text)} ${marksFor(parent, b.uid)}</p>` : `<div class="qtext"><p>${esc(b.text)}</p></div>`;
+    for (const b of parent.blocks) html += b.kind === 'prompt' ? `<p class="prompt">${esc(b.text)} ${marksFor(parent, b.uid)}</p>` : `<div class="qtext qbox"><p>${esc(b.text)}</p></div>`;
     return html + visuals + lockedLayoutPanel(st) + lfsHtml(st.model.items, st);
   }
   let visualsShown = false;
   const showVisuals = () => { if (visualsShown) return ''; visualsShown = true; return visuals; };
   for (const b of parent.blocks) {
-    if (b.kind === 'text') { html += `<div class="qtext"><p>${esc(b.text)} ${marksFor(parent, b.uid)}</p></div>${showVisuals()}${itemPanel(mod.items[b.uid], st)}${lfsHtml([mod.items[b.uid]], st)}`; }
-    else if (b.kind === 'context') { html += `<div class="qtext"><p>${esc(b.text)}</p></div>${showVisuals()}`; }
+    if (b.kind === 'text') { html += `<div class="qtext qbox"><p>${esc(b.text)} ${marksFor(parent, b.uid)}</p></div>${showVisuals()}${itemPanel(mod.items[b.uid], st)}${lfsHtml([mod.items[b.uid]], st)}`; }
+    else if (b.kind === 'context') { html += `<div class="qtext qbox"><p>${esc(b.text)}</p></div>${showVisuals()}`; }
     else if (b.kind === 'prompt') { html += `<p class="prompt">${esc(b.text)} ${marksFor(parent, b.uid)}</p>${itemPanel(mod.items[b.uid], st)}${lfsHtml([mod.items[b.uid]], st)}`; }
     else if (b.kind === 'block') {
-      html += `<div class="qtext"><p>${esc(b.text)}</p></div>${showVisuals()}`;
+      html += `<div class="qtext qbox"><p>${esc(b.text)}</p></div>${showVisuals()}`;
       for (const u of b.members) html += itemPanel(mod.items[u], st, { title: `Part ${subLabel(u)}`, marks: b.marks_in_text ? '' : marksFor(parent, u) }) + lfsHtml([mod.items[u]], st);
     }
   }
@@ -360,18 +375,15 @@ function drawParent(idx = current.mod.parents.findIndex((p) => p.id === current.
   const prev = mod.parents[idx - 1], next = mod.parents[idx + 1];
   const s = st.attempt ? summarize(st.attempt.results) : null;
   $app.innerHTML = `
-  <div class="crumbs"><a href="#/">Dashboard</a> › <a href="#/m/${mod.id}">${esc(mod.title.split(':')[0])}</a> › Question ${parent.n}</div>
-  <section class="card">
-    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h2>Question ${parent.n} <span class="muted small">of ${mod.parents.length}</span></h2>
-      ${st.attempt ? '<span class="chip done">Completed</span>' : '<span class="chip todo">One Check Answer</span>'}</div>
-    ${s ? `<div class="summary">
-      ${s.fin ? `<span class="chip ${s.finCorrect === s.fin ? 'done' : 'todo'}">Final answer ${s.finCorrect}/${s.fin}</span>` : ''}
-      <span class="chip ${s.compCorrect === s.comp ? 'done' : 'todo'}">Components ${s.compCorrect}/${s.comp}</span>
-      ${s.pending ? `<span class="chip wait">${s.pending} awaiting review</span>` : ''}</div>` : ''}
-    <div id="qbody">${parentBody(st)}</div>
-    <div class="navrow">${prev ? `<a class="btn" href="#/p/${encodeURIComponent(prev.id)}">‹ Previous</a>` : '<span></span>'}
-      ${next ? `<a class="btn" href="#/p/${encodeURIComponent(next.id)}">Next ›</a>` : `<a class="btn" href="#/m/${mod.id}">Back to module</a>`}</div>
-  </section>`;
+  <div class="sectionhead"><div><div class="eyebrow">${esc(modTag(mod))} · ${esc(modName(mod))}</div><h1>Question ${parent.n} <small style="font-size:14px;letter-spacing:0">of ${mod.parents.length}</small></h1></div>
+    <div class="row">${st.attempt ? '<span class="pill on">Completed</span>' : '<span class="pill blue">One Check Answer</span>'}<a class="btn" href="#/m/${mod.id}">Back</a></div></div>
+  ${s ? `<div class="summary">
+      ${s.fin ? `<span class="pill ${s.finCorrect === s.fin ? 'on' : 'warn'}">Final answer ${s.finCorrect}/${s.fin}</span>` : ''}
+      <span class="pill ${s.compCorrect === s.comp ? 'on' : 'warn'}">Components ${s.compCorrect}/${s.comp}</span>
+      ${s.pending ? `<span class="pill warn">${s.pending} awaiting review</span>` : ''}</div>` : ''}
+  <section class="card stack" id="qbody">${parentBody(st)}</section>
+  <div class="navrow">${prev ? `<a class="btn" href="#/p/${encodeURIComponent(prev.id)}">‹ Previous</a>` : '<span></span>'}
+    ${next ? `<a class="btn" href="#/p/${encodeURIComponent(next.id)}">Next ›</a>` : `<a class="btn" href="#/m/${mod.id}">Back to module</a>`}</div>`;
   let bar = document.querySelector('.actionbar');
   if (!bar) { bar = document.createElement('div'); bar.className = 'actionbar'; document.body.appendChild(bar); }
   bar.innerHTML = st.attempt
@@ -435,9 +447,7 @@ async function onCheck() {
 async function viewAbout() {
   const { done, total } = await progressData(); const bi = badgeIndex(done, total);
   $app.innerHTML = `
-  <div class="crumbs"><a href="#/">Dashboard</a> › About</div>
-  <section class="card"><h2>Achievement badges</h2><p class="muted small">Badges follow the share of questions you have completed (not accuracy).</p>
-    <div class="badgegrid">${BADGES.map((n, j) => `<div class="badgebox">${medal(j <= bi ? j : -1)}<b>${n}</b><span class="muted">${j === 0 ? '1–9' : j === 9 ? '90–100' : `${j * 10}–${j * 10 + 9}`}%</span></div>`).join('')}</div></section>
+  <div class="sectionhead"><div><div class="eyebrow">MATIX</div><h1>Help</h1></div></div>
   <section class="card"><h2>How checking works</h2><ul class="small">
     <li>Each question has <b>one</b> Check Answer. Incomplete or badly formatted answers are not counted — fix them and try again.</li>
     <li>Type plain numbers only: <code>15500</code>, <code>0.065</code>. No commas, no "RM".</li>
@@ -480,11 +490,11 @@ async function syncNow(manual = false) {
     if (r.conflicts || r.adopt.length || r.remove.length) { if (location.hash.startsWith('#/p/') && current) { const pid = current.parent.id; const a = await store.getAttempt(PROFILE, pid); if ((a?.attemptId) !== (current.attempt?.attemptId)) route(); } else if (!location.hash.startsWith('#/p/')) route(); }
   } catch (e) {
     console.warn('sync', e); const all = await store.allAttempts(PROFILE);
-    syncInfo = { ...syncInfo, running: false, error: navigator.onLine ? 'will retry' : 'offline', pending: Object.values(all).filter((a) => !a.synced).length };
+    syncInfo = { ...syncInfo, running: false, error: navigator.onLine ? `will retry: ${e.code || e.message || e}`.slice(0, 120) : 'offline', pending: Object.values(all).filter((a) => !a.synced).length };
   }
   updateSyncText();
 }
-function updateSyncText() { const el = document.getElementById('syncstate'); if (el) el.textContent = syncText(); }
+function updateSyncText() { for (const el of document.querySelectorAll('#syncstate')) el.textContent = syncText(); }
 window.addEventListener('online', () => syncNow());
 setInterval(() => syncNow(), 120000);
 
@@ -522,48 +532,44 @@ async function doLogout() {
   await cloud.logout(); session = null; localStorage.removeItem('matix.session'); location.hash = '#/'; route();
 }
 
+let loginRole = 'student';
 async function viewLogin(msg = '') {
   document.querySelector('.actionbar')?.remove();
-  $app.innerHTML = `
-  <section class="card hero" style="text-align:center"><h1>MAT112 Practice</h1><p style="color:#cfe0f2;margin:0">Business Mathematics · individual self-learning</p></section>
-  <section class="card" style="max-width:420px;margin:0 auto 14px">
-    <h2>Student sign in</h2>
-    <form id="stuForm" class="fields" autocomplete="on">
-      <div class="field full"><label for="matric">Matric number</label><input id="matric" type="text" inputmode="numeric" autocomplete="username" required></div>
-      <div id="stuMsg" class="small" role="alert" style="color:var(--bad)">${esc(msg)}</div>
-      <button class="btn primary" type="submit">Sign in</button>
+  const stu = loginRole === 'student';
+  $app.innerHTML = `<div class="login"><div class="card">
+    <div class="eyebrow">Business Mathematics</div><h1>MAT112<br>Smart Intervention</h1><p class="muted">MATIX · Student &amp; Lecturer Portal</p>
+    <div class="role"><button type="button" class="${stu ? 'active' : ''}" data-role="student">Student</button><button type="button" class="${stu ? '' : 'active'}" data-role="staff">Lecturer</button></div>
+    <form class="stack" id="loginForm" autocomplete="on">
+      ${stu ? `<label>Matric Number<input id="matric" type="text" inputmode="numeric" autocomplete="username" required></label>`
+        : `<label>Email<input id="semail" type="email" autocomplete="email" required></label><label>Password<input id="spass" type="password" autocomplete="current-password" required minlength="8"></label>`}
+      <button class="btn primary" type="submit">Login</button>
+      ${stu ? '' : '<div class="row"><button class="btn soft" type="button" id="signupBtn">Create staff account</button><button class="btn" type="button" id="forgotBtn">Forgot password</button></div>'}
     </form>
-  </section>
-  <details class="card" style="max-width:420px;margin:0 auto"><summary><b>Lecturer / admin</b></summary>
-    <form id="staffForm" class="fields" style="margin-top:12px">
-      <div class="field full"><label for="semail">Email</label><input id="semail" type="email" autocomplete="email" required></div>
-      <div class="field full"><label for="spass">Password</label><input id="spass" type="password" autocomplete="current-password" required minlength="8"></div>
-      <div id="staffMsg" class="small" role="alert"></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="submit">Sign in</button>
-        <button class="btn" type="button" id="signupBtn">Create staff account</button><button class="btn" type="button" id="forgotBtn">Forgot password</button></div>
-      <p class="small muted">Staff accounts need a verified email and must be added by the admin.</p>
-    </form></details>`;
-  const busy = (form, on) => form.querySelectorAll('button').forEach((b) => { b.disabled = on; });
-  document.getElementById('stuForm').addEventListener('submit', async (e) => {
-    e.preventDefault(); const f = e.target; busy(f, true); const m = document.getElementById('stuMsg'); m.textContent = 'Signing in…'; m.style.color = 'var(--muted)';
-    try { await cloud.studentLogin(document.getElementById('matric').value); m.textContent = ''; }
-    catch (err) { m.style.color = 'var(--bad)'; m.textContent = err.message; busy(f, false); }
+    <div id="loginMsg" class="small" role="alert" style="color:var(--bad)">${esc(msg)}</div>
+    <small>${stu ? 'Only registered MAT112 students. Your matric number is your password.' : 'Staff accounts need a verified email and must be added by the admin.'}</small>
+  </div></div>`;
+  const m = document.getElementById('loginMsg');
+  const say = (t, bad = true) => { m.textContent = t; m.style.color = bad ? 'var(--bad)' : 'var(--ok)'; };
+  for (const b of $app.querySelectorAll('[data-role]')) b.addEventListener('click', () => { loginRole = b.dataset.role === 'student' ? 'student' : 'staff'; viewLogin(); });
+  const form = document.getElementById('loginForm');
+  const busy = (on) => form.querySelectorAll('button').forEach((x) => { x.disabled = on; });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault(); busy(true); say('Signing in…', false); m.style.color = 'var(--muted)';
+    try {
+      if (stu) await cloud.studentLogin(document.getElementById('matric').value);
+      else await cloud.staffLogin(document.getElementById('semail').value, document.getElementById('spass').value);
+      m.textContent = '';
+    } catch (err) { say(err.message); busy(false); }
   });
-  const staffMsg = (t, bad) => { const m = document.getElementById('staffMsg'); m.textContent = t; m.style.color = bad ? 'var(--bad)' : 'var(--ok)'; };
-  document.getElementById('staffForm').addEventListener('submit', async (e) => {
-    e.preventDefault(); busy(e.target, true);
-    try { await cloud.staffLogin(document.getElementById('semail').value, document.getElementById('spass').value); }
-    catch (err) { staffMsg(err.message, true); busy(e.target, false); }
+  document.getElementById('signupBtn')?.addEventListener('click', async () => {
+    try { await cloud.staffSignup(document.getElementById('semail').value, document.getElementById('spass').value); say('Account created. Check your email and click the verification link, then log in.', false); }
+    catch (err) { say(err.message); }
   });
-  document.getElementById('signupBtn').addEventListener('click', async () => {
-    try { await cloud.staffSignup(document.getElementById('semail').value, document.getElementById('spass').value); staffMsg('Account created. Check your email and click the verification link, then sign in.'); }
-    catch (err) { staffMsg(err.message, true); }
+  document.getElementById('forgotBtn')?.addEventListener('click', async () => {
+    try { await cloud.resetStaffPassword(document.getElementById('semail').value); say('Password reset email sent (if the account exists).', false); }
+    catch (err) { say(err.message); }
   });
-  document.getElementById('forgotBtn').addEventListener('click', async () => {
-    try { await cloud.resetStaffPassword(document.getElementById('semail').value); staffMsg('Password reset email sent (if the account exists).'); }
-    catch (err) { staffMsg(err.message, true); }
-  });
-  document.title = 'MATIX · Sign in';
+  document.title = 'MATIX · Login';
 }
 
 // ---------------- boot ----------------

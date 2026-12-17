@@ -1,18 +1,28 @@
 // Lecturer (view-only, own classes) and admin pages. All access is enforced again by Firestore rules.
-import { esc, medal, modal, download, csv, pct, act, toast } from './ui.js';
+import { esc, medal, modal, download, csv, pct, act, toast, setChrome } from './ui.js';
 import { BADGES, badgeIndex, vkey } from './model.js';
 import { expectedText } from './checker.js';
 
 let ctx;
-const nav = (role) => `<nav class="card" style="display:flex;gap:6px;flex-wrap:wrap;padding:10px">
-  <a class="btn" href="#/">Classes</a>
-  ${role === 'admin' ? `<a class="btn" href="#/admin/students">Students</a><a class="btn" href="#/admin/classes">Class setup</a>
-  <a class="btn" href="#/admin/lecturers">Lecturers</a><a class="btn" href="#/admin/semester">Semester</a><a class="btn" href="#/admin/selftest">Rules test</a>` : ''}
-  <span style="flex:1"></span><button class="btn danger" id="soBtn">Sign out</button></nav>`;
+const nav = () => '';
+function staffChrome(h) {
+  const admin = ctx.session.role === 'admin';
+  const items = [['/', admin ? 'Overview' : 'My Classes', '⌂', 'Classes']];
+  if (admin) items.push(['/admin/students', 'Student Management', '☰', 'Students'], ['/admin/classes', 'Class Setup', '▦', 'Classes'],
+    ['/admin/lecturers', 'Lecturers', '☺', 'Lecturers'], ['/admin/semester', 'Semester & Export', '⇩', 'Semester'], ['/admin/selftest', 'Rules Test', '✓', 'Rules']);
+  if (admin) items[2][3] = 'Setup';
+  const active = h.startsWith('/class/') || h.startsWith('/student/') ? '/' : h;
+  setChrome({ title: admin ? 'Admin Console' : 'Lecturer Console', sub: `${ctx.session.email} · ${admin ? 'Admin' : 'Lecturer (view only)'}`,
+    nav: items.map((x, i) => [x[0], admin ? `${String(i + 1).padStart(2, '0')}  ${x[1]}` : x[1], x[2], x[3]]), active, foot: 'MAT112 · MATIX',
+    actions: '<button type="button" class="btn" id="soBtn">Logout</button>' });
+}
+const heading = (t, d = '', btn = '') => `<div class="sectionhead"><div><div class="eyebrow">${esc(d)}</div><h1>${esc(t)}</h1></div>${btn}</div>`;
 
 export async function route(h, c) {
   ctx = c; const { $app, session } = c;
   document.querySelector('.actionbar')?.remove();
+  staffChrome(h);
+  document.getElementById('soBtn')?.addEventListener('click', ctx.logout);
   if (session.role === 'unverified') return msgPage('Verify your email', `We sent a verification link to <b>${esc(session.email)}</b>. Click it, then sign out and sign in again.`, true);
   if (session.role === 'none') return msgPage('No staff access', `<b>${esc(session.email)}</b> is not registered as a lecturer. Ask the admin to add this email.`);
   try {
@@ -28,10 +38,9 @@ export async function route(h, c) {
     console.error(e);
     $app.innerHTML = nav(session.role) + `<div class="card"><h2>Could not load</h2><p class="muted">${esc(e.message)}</p></div>`;
   }
-  document.getElementById('soBtn')?.addEventListener('click', ctx.logout);
 }
 function msgPage(title, html, resend) {
-  ctx.$app.innerHTML = `<section class="card"><h2>${title}</h2><p>${html}</p>${resend ? '<button class="btn" id="rs">Resend email</button> ' : ''}<button class="btn danger" id="soBtn">Sign out</button></section>`;
+  ctx.$app.innerHTML = `<section class="card"><h2>${title}</h2><p>${html}</p>${resend ? '<button class="btn" id="rs">Resend email</button> ' : ''}</section>`;
   document.getElementById('rs')?.addEventListener('click', async () => { await ctx.cloud.resendVerification(); document.getElementById('rs').textContent = 'Sent'; });
 }
 async function myClasses() {
@@ -49,11 +58,10 @@ async function home() {
     return { c, n: roster.length, active: prog.filter((p) => p.done).length, avg: roster.length ? done / roster.length / man.total_parents : 0 };
   }));
   ctx.$app.innerHTML = nav(ctx.session.role) + `
-  <section class="card"><h1>${ctx.session.role === 'admin' ? 'All classes' : 'My classes'}</h1>
-    <p class="small muted">${esc(ctx.session.email)} · ${ctx.session.role === 'admin' ? 'Admin' : 'Lecturer (view only)'}</p></section>
-  <div class="modules">${stats.map(({ c, n, active, avg }) => `<a class="module" href="#/class/${encodeURIComponent(c.id)}">
-    <span class="num">${esc((c.name || c.id).slice(0, 4))}</span><span><b>${esc(c.name || c.id)}</b><div class="meta">${n} students · ${active} started · average completion ${(avg * 100).toFixed(1)}%</div>
-    <div class="bar"><i style="width:${avg * 100}%"></i></div></span><span class="pct">›</span></a>`).join('') || '<div class="card muted">No classes assigned yet.</div>'}</div>`;
+  ${heading(ctx.session.role === 'admin' ? 'Semester Dashboard' : 'My Classes', ctx.session.role === 'admin' ? 'All classes' : 'Lecturer · view only')}
+  <div class="grid">${stats.map(({ c, n, active, avg }) => `<div class="card chapter"><div class="row between"><span class="eyebrow">${esc(c.id)}</span><span class="pill blue">${n} students</span></div>
+    <h3>${esc(c.name || c.id)}</h3><small>${active} started · average completion ${(avg * 100).toFixed(1)}%</small><div class="progress"><i style="width:${avg * 100}%"></i></div>
+    <div><a class="btn primary" href="#/class/${encodeURIComponent(c.id)}">Open class</a></div></div>`).join('') || '<div class="card muted">No classes assigned yet.</div>'}</div>`;
 }
 
 // ---------------- class table ----------------
@@ -67,8 +75,7 @@ async function classPage(classId) {
   for (const { p } of rows) for (const [k, v] of Object.entries(p.byModule || {})) modTot[k] = (modTot[k] || 0) + v;
   ctx.$app.innerHTML = nav(ctx.session.role) + `
   <div class="crumbs"><a href="#/">Classes</a> › ${esc(cls.name)}</div>
-  <section class="card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><h1>${esc(cls.name)}</h1>
-    <button class="btn" id="exp">Export (Excel CSV)</button></div>
+  ${heading(cls.name, 'Class', '<button class="btn primary" id="exp">Export (Excel CSV)</button>')}<section class="card">
     <label class="small"><input type="checkbox" id="onlyIdle"> Show only students not started</label></section>
   <section class="card"><h2>Module completion (class average)</h2>
     ${man.modules.map((m) => { const v = rows.length ? modTot[m.id] / rows.length / m.parents : 0; return `<div class="small" style="display:grid;grid-template-columns:150px 1fr 50px;gap:8px;align-items:center;margin:4px 0"><span>${esc(m.title.split(':')[0])}</span><div class="bar" style="margin:0"><i style="width:${v * 100}%"></i></div><b>${Math.round(v * 100)}%</b></div>`; }).join('')}</section>
@@ -97,7 +104,7 @@ async function studentPage(classId, matric) {
   const admin = ctx.session.role === 'admin';
   ctx.$app.innerHTML = nav(ctx.session.role) + `
   <div class="crumbs"><a href="#/">Classes</a> › <a href="#/class/${encodeURIComponent(classId)}">${esc(classId)}</a> › ${esc(r?.name || matric)}</div>
-  <section class="card"><h1>${esc(r?.name || matric)}</h1><p class="small muted">${esc(matric)} · ${Object.keys(attempts).length} / ${man.total_parents} questions checked</p></section>
+  ${heading(r?.name || matric, 'Student')}<section class="card"><p class="small muted">${esc(matric)} · ${Object.keys(attempts).length} / ${man.total_parents} questions checked</p></section>
   ${mods.map((mod) => { const list = (byMod[mod.id] || []).sort((a, b) => (mod.parents.findIndex((p) => p.id === a[0]) - mod.parents.findIndex((p) => p.id === b[0])));
     return `<details class="card"><summary><b>${esc(mod.title)}</b> — ${list.length}/${mod.parents.length}</summary>
     ${list.map(([pid, a]) => { const p = mod.parents.find((x) => x.id === pid); if (!p) return '';
@@ -134,7 +141,7 @@ function parseRows(text, classes) {
 async function adminStudents() {
   const [roster, classes, cfg] = await Promise.all([ctx.cloud.listRoster(), ctx.cloud.listClasses(), ctx.cloud.getConfig()]);
   ctx.$app.innerHTML = nav('admin') + `
-  <section class="card"><h1>Students</h1><p class="small muted">Semester: <b>${esc(cfg.semester || '(not set — set it under Semester)')}</b> · ${roster.length} students registered</p></section>
+  ${heading('Student Management', 'Admin')}<section class="card"><p class="small muted">Semester: <b>${esc(cfg.semester || '(not set — set it under Semester)')}</b> · ${roster.length} students registered</p></section>
   <section class="card"><h2>Import list</h2>
     <p class="small">Paste one student per line: <code>matric, name, class</code> (from Excel you can copy three columns directly). Password is the matric number. Students are active immediately.</p>
     <textarea id="imp" style="width:100%;min-height:140px;border:1px solid #c9d2de;border-radius:10px;padding:10px" placeholder="2025123456, NUR AISYAH BINTI ALI, CS1102A"></textarea>
@@ -176,7 +183,7 @@ async function adminStudents() {
 // ---------------- admin: classes & lecturers ----------------
 async function adminClasses() {
   const [classes, cfg] = await Promise.all([ctx.cloud.listClasses(), ctx.cloud.getConfig()]);
-  ctx.$app.innerHTML = nav('admin') + `<section class="card"><h1>Class setup</h1>
+  ctx.$app.innerHTML = nav('admin') + heading('Class Setup', 'Admin') + `<section class="card stack">
     <div class="fields"><div class="field"><label for="cid">Class code</label><input id="cid" type="text" placeholder="CS1102A"></div>
     <div class="field"><label for="cname">Display name</label><input id="cname" type="text" placeholder="CS110 2A"></div></div>
     <button class="btn primary" id="add" style="margin-top:8px">Save class</button></section>
@@ -194,7 +201,7 @@ async function adminClasses() {
 }
 async function adminLecturers() {
   const [lects, classes] = await Promise.all([ctx.cloud.listLecturers(), ctx.cloud.listClasses()]);
-  ctx.$app.innerHTML = nav('admin') + `<section class="card"><h1>Lecturers</h1>
+  ctx.$app.innerHTML = nav('admin') + heading('Lecturers', 'Admin') + `<section class="card stack">
     <p class="small muted">Lecturers can only view their own classes. They create their own password with "Create staff account" on the sign-in page using this exact email, then verify it.</p>
     <div class="fields"><div class="field"><label for="le">Email</label><input id="le" type="email"></div><div class="field"><label for="ln">Name</label><input id="ln" type="text"></div>
     <div class="field"><span class="lab">Classes</span><div class="choices">${classes.map((c) => `<label><input type="checkbox" value="${esc(c.id)}" class="lc"> ${esc(c.name)}</label>`).join('') || '<span class="small muted">Create classes first</span>'}</div></div></div>
@@ -217,7 +224,7 @@ async function adminLecturers() {
 let exportedThisSession = false;
 async function adminSemester() {
   const cfg = await ctx.cloud.getConfig();
-  ctx.$app.innerHTML = nav('admin') + `<section class="card"><h1>Semester</h1>
+  ctx.$app.innerHTML = nav('admin') + heading('Semester & Export', 'Admin') + `<section class="card stack">
     <div class="fields"><div class="field"><label for="sem">Current semester name</label><input id="sem" type="text" value="${esc(cfg.semester || '')}" placeholder="MAC2027"></div></div>
     <button class="btn primary" id="saveSem" style="margin-top:8px">Save</button></section>
   <section class="card"><h2>1. Download archive</h2><p class="small">Downloads everything for this semester: an Excel-readable CSV summary and a complete JSON backup.</p>
@@ -260,7 +267,7 @@ async function adminSemester() {
 
 // ---------------- admin: rules self-test ----------------
 async function adminSelfTest() {
-  ctx.$app.innerHTML = nav('admin') + `<section class="card"><h1>Security rules self-test</h1>
+  ctx.$app.innerHTML = nav('admin') + heading('Security Rules Self-test', 'Admin') + `<section class="card stack">
     <p class="small">Creates two temporary test students (zztest000001/2) in a temporary class, tries allowed and forbidden actions against the live rules, then deletes the test data. Needs about 2 new accounts the first time.</p>
     <button class="btn primary" id="run">Run test</button></section><section class="card"><table class="src"><thead><tr><th>Check</th><th>Got</th><th></th></tr></thead><tbody id="out"></tbody></table></section>`;
   document.getElementById('run').addEventListener('click', async (e) => {

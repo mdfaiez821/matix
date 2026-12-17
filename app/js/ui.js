@@ -41,3 +41,15 @@ export async function act(btn, fn, okMsg) {
   finally { if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = label; } }
 }
 window.addEventListener('unhandledrejection', (e) => { const m = e.reason?.message || String(e.reason); if (!/sync/i.test(m)) toast(`Error: ${m}`, 'err'); });
+
+// App chrome (sidebar, top bar, mobile bottom nav) in the original MAT112 portal style.
+export function setChrome({ guest = false, title = '', sub = '', nav = [], active = '', foot = '', actions = '' } = {}) {
+  document.body.className = guest ? 'guest' : '';
+  if (guest) return;
+  const link = (h, l, ic, mobile) => `<a href="#${h}" class="${active === h ? 'active' : ''}">${mobile ? `<span aria-hidden="true">${ic || '•'}</span>` : ''}${esc(l)}</a>`;
+  document.getElementById('sidenav').innerHTML = nav.map(([h, l]) => link(h, l)).join('');
+  document.getElementById('mobilenav').innerHTML = nav.map(([h, l, ic, short]) => link(h, short || l, ic, true)).join('');
+  document.getElementById('sidefoot').textContent = foot;
+  document.getElementById('topbar').innerHTML = `<div><strong>${esc(title)}</strong><br><small>${esc(sub)}</small></div>
+    <div class="controls"><span id="net" class="net" role="status" aria-live="polite"></span>${actions}</div>`;
+}

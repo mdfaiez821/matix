@@ -13,18 +13,19 @@
   <script defer src="vendor/katex/katex.min.js"></script>
   <script type="module" src="js/app.js"></script>
 </head>
-<body>
-  <header class="topbar">
-    <a class="brand" href="#/" aria-label="MATIX home">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#112743"/><path d="M12 44V20l12 14 12-14v24M43 32l13 13m0-13L43 45" fill="none" stroke="#67e8e0" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span><b>MATIX</b><small>MAT112 Business Mathematics</small></span>
-    </a>
-    <div class="topbar-right">
-      <span id="net" class="net" role="status" aria-live="polite"></span>
-      <a href="#/about" class="icon-btn" aria-label="About and settings">⋯</a>
+<body class="guest">
+  <div class="shell">
+    <aside class="side">
+      <a class="brand" href="#/"><div class="logo">M</div><div><b>MATIX</b><small>MAT112 SMART INTERVENTION</small></div></a>
+      <nav class="nav" id="sidenav" aria-label="Main"></nav>
+      <div class="sidefoot" id="sidefoot"></div>
+    </aside>
+    <div>
+      <header class="top" id="topbar"></header>
+      <main id="app" tabindex="-1"><div class="loading">Loading…</div></main>
     </div>
-  </header>
-  <main id="app" tabindex="-1"><div class="loading">Loading…</div></main>
+  </div>
+  <nav class="mobile-nav" id="mobilenav" aria-label="Main"></nav>
   <div id="modal-root"></div>
 </body>
 </html>

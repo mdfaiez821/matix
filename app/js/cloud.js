@@ -108,7 +108,8 @@ export const ADMIN_EMAILS = ['pleomaxcorporation@gmail.com'];
 // Pushes one local attempt. Returns {status:'synced'} or {status:'conflict', server} when another device got there first.
 export async function pushAttempt(matric, classId, module, parentId, attempt) {
   const ref = doc(db, 'attempts', attemptDocId(matric, module));
-  const payload = { values: attempt.values, results: attempt.results, at: attempt.committedAt, attemptId: attempt.attemptId, bank: attempt.bank };
+  // Firestore rejects `undefined` anywhere in a document, so send a JSON-clean copy.
+  const payload = clean({ values: attempt.values, results: attempt.results, at: attempt.committedAt, attemptId: attempt.attemptId, bank: attempt.bank });
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     if (snap.exists()) {
@@ -129,8 +130,9 @@ export async function pullAttempts(matric, modules) {
   }));
   return out;
 }
+export const clean = (o) => JSON.parse(JSON.stringify(o ?? null));
 export async function writeProgress(matric, data) {
-  await setDoc(doc(db, 'progress', normMatric(matric)), { ...data, matric: normMatric(matric), updatedAt: serverTimestamp() }, { merge: true });
+  await setDoc(doc(db, 'progress', normMatric(matric)), { ...clean(data), matric: normMatric(matric), updatedAt: serverTimestamp() }, { merge: true });
 }
 
 // ---------- lecturer / admin reads ----------
