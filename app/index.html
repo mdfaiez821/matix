@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="description" content="MATIX — Mathematics Assessment, Tracking and Intervention for eXcellence. MAT112 Business Mathematics.">
+  <title>MATIX | MAT112 Business Mathematics</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%23112743%27/%3E%3Cpath d=%27M12 44V20l12 14 12-14v24M43 32l13 13m0-13L43 45%27 fill=%27none%27 stroke=%27%2367e8e0%27 stroke-width=%274%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1020;
+      --text: #f8f7ff;
+      --muted: #aebdd2;
+      --aqua: #10d4d4;
+      --blue: #5679ee;
+      --border: rgba(255, 255, 255, .13);
+    }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; }
+    body { min-height: 100dvh; overflow: hidden; background: var(--bg); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+    #appFrame {
+      position: fixed;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      border: 0;
+      background: var(--bg);
+    }
+    #loadingScreen {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      display: grid;
+      place-items: center;
+      padding: 22px;
+      color: var(--text);
+      background:
+        radial-gradient(720px 460px at 12% 8%, rgba(16, 212, 212, .24), transparent 65%),
+        radial-gradient(700px 480px at 90% 88%, rgba(86, 121, 238, .23), transparent 65%),
+        var(--bg);
+      transition: opacity .3s ease, visibility .3s ease;
+    }
+    #loadingScreen.hide { opacity: 0; visibility: hidden; pointer-events: none; }
+    .loading-card {
+      width: min(440px, 100%);
+      padding: 34px 26px;
+      text-align: center;
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      background: rgba(15, 23, 42, .88);
+      box-shadow: 0 24px 65px rgba(0, 0, 0, .36);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+    .brand-mark {
+      width: 96px;
+      height: 76px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 20px;
+      border: 1px solid rgba(255, 255, 255, .21);
+      border-radius: 19px;
+      background: linear-gradient(135deg, rgba(16,212,212,.32), rgba(86,121,238,.35));
+      color: var(--text);
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: .4px;
+    }
+    .brand-mark span { color: #67e8e0; }
+    .tagline { margin: 17px 0 0; font-size: 12px; font-weight: 650; letter-spacing: .3px; color: #c5d5eb; }
+    .fallback { margin: 16px 0 0; font-size: 12px; }
+    h1 { margin: 0; font-size: clamp(23px, 5vw, 29px); font-weight: 850; letter-spacing: .5px; }
+    .subtitle { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .session { margin-top: 5px; font-size: 12px; color: #75e5e0; font-weight: 700; }
+    .spinner {
+      width: 35px;
+      height: 35px;
+      margin: 22px auto 0;
+      border: 3px solid rgba(16, 212, 212, .14);
+      border-top-color: var(--aqua);
+      border-right-color: var(--blue);
+      border-radius: 50%;
+      animation: spin .9s linear infinite;
+    }
+    .load-label { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+    #errorBox {
+      display: none;
+      margin-top: 20px;
+      padding: 13px;
+      border: 1px solid rgba(251, 113, 133, .42);
+      border-radius: 11px;
+      background: rgba(251, 113, 133, .09);
+      color: #ffd2d9;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    #errorBox.show { display: block; }
+    .direct-link { color: #6ff1ee; font-weight: 750; text-underline-offset: 3px; }
+    .direct-link:focus-visible { outline: 2px solid #6ff1ee; outline-offset: 4px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .spinner { animation: none; }
+      #loadingScreen { transition: none; }
+    }
+    @media (max-width: 520px) { .loading-card { padding: 30px 19px; border-radius: 18px; } }
+  </style>
+</head>
+<body>
+  <div id="loadingScreen" role="status" aria-live="polite">
+    <div class="loading-card">
+      <div class="brand-mark" aria-hidden="true">MATI<span>X</span></div>
+      <h1>MATIX</h1>
+      <p class="subtitle">Mathematics Assessment, Tracking and Intervention for eXcellence</p>
+      <div class="session">MAT112 · Business Mathematics</div>
+      <p class="tagline">Assess. Track. Intervene. Excel.</p>
+      <div class="spinner" aria-hidden="true"></div>
+      <p class="load-label">Loading MATIX…</p>
+      <p class="fallback"><a class="direct-link" href="https://script.google.com/macros/s/AKfycbwQHn9uoJWCasteenY8-H8fKpkD7UR2Az3x7j__FJHeoEe0D4lEdo7UwzjB1h6_bL2Y/exec" target="_blank" rel="noopener noreferrer">Open MATIX directly</a></p>
+      <div id="errorBox" role="alert">
+        The system is taking longer than expected to load.<br>
+        Use the direct link above or refresh this page.
+      </div>
+    </div>
+  </div>
+
+  <iframe
+    id="appFrame"
+    title="MATIX — MAT112 Business Mathematics"
+    data-src="https://script.google.com/macros/s/AKfycbwQHn9uoJWCasteenY8-H8fKpkD7UR2Az3x7j__FJHeoEe0D4lEdo7UwzjB1h6_bL2Y/exec"
+    allow="clipboard-read; clipboard-write"
+    referrerpolicy="strict-origin-when-cross-origin"
+  ></iframe>
+
+  <noscript>
+    <style>#loadingScreen .spinner, #loadingScreen .load-label { display: none; }</style>
+  </noscript>
+  <script>
+    (() => {
+      'use strict';
+      const frame = document.getElementById('appFrame');
+      const loading = document.getElementById('loadingScreen');
+      const errorBox = document.getElementById('errorBox');
+      let loadEventReceived = false;
+
+      frame.addEventListener('load', () => {
+        loadEventReceived = true;
+        loading.classList.add('hide');
+      });
+
+      frame.src = frame.dataset.src;
+
+      window.setTimeout(() => {
+        if (!loadEventReceived) errorBox.classList.add('show');
+      }, 15000);
+    })();
+  </script>
+</body>
+</html>
