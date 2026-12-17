@@ -1,0 +1,82 @@
+rules_version = '2';
+// MATIX Firestore Security Rules (Batch 17B: module reset history in /resets; Batch 17A2: D17-04 login, D17-07 roster, D17-08 roles, D17-09 reset, D17-11 semester close).
+// Identity comes ONLY from the signed-in Firebase Auth token, never from document data sent by the browser.
+//   student  : <matric>@students.matix.app, listed and active in /roster/<matric>
+//   lecturer : verified email listed and active in /lecturers/<email>   (view-only, own classes)
+//   admin    : verified email in ADMIN_EMAILS                          (everything)
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function email() { return request.auth.token.email.lower(); }
+    function verified() { return request.auth.token.email_verified == true; }
+    function isAdmin() { return signedIn() && verified() && email() in ['pleomaxcorporation@gmail.com']; }
+
+    function isStudentToken() { return signedIn() && email().matches('^[a-z0-9]+@students[.]matix[.]app$'); }
+    function myMatric() { return email().split('@')[0]; }
+    function rosterOf(m) { return get(/databases/$(db)/documents/roster/$(m)).data; }
+    function isStudent(m) { return isStudentToken() && myMatric() == m
+                                   && exists(/databases/$(db)/documents/roster/$(m)) && rosterOf(m).active == true; }
+
+    function lect() { return get(/databases/$(db)/documents/lecturers/$(email())).data; }
+    function isLecturer() { return signedIn() && verified() && exists(/databases/$(db)/documents/lecturers/$(email())) && lect().active == true; }
+    function teaches(classId) { return isLecturer() && classId in lect().classIds; }
+
+    // ---- reference data ----
+    match /config/{d}  { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /classes/{c} { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /lecturers/{e} {
+      allow get: if isAdmin() || (signedIn() && verified() && email() == e);
+      allow list, write: if isAdmin();
+    }
+    match /roster/{m} {
+      allow get: if isAdmin() || (isStudentToken() && myMatric() == m) || (signedIn() && exists(/databases/$(db)/documents/roster/$(m)) && teaches(resource.data.classId));
+      allow list: if isAdmin() || teaches(resource.data.classId);
+      allow write: if isAdmin();
+    }
+
+    // ---- attempts: one doc per student per module; parents map is ADD-ONLY for the student ----
+    // id = <matric>__<module>
+    match /attempts/{id} {
+      function owner() { return id.split('__')[0]; }
+      allow read: if isAdmin() || isStudent(owner()) || (resource != null && teaches(resource.data.classId));
+      allow create: if isStudent(owner())
+        && request.resource.data.matric == owner()
+        && request.resource.data.classId == rosterOf(owner()).classId
+        && request.resource.data.keys().hasOnly(['matric', 'classId', 'module', 'parents', 'updatedAt'])
+        && request.resource.data.parents is map && request.resource.data.parents.size() <= 80;
+      allow update: if isStudent(owner())
+        && request.resource.data.matric == resource.data.matric
+        && request.resource.data.classId == resource.data.classId
+        && request.resource.data.module == resource.data.module
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['parents', 'updatedAt'])
+        // existing checked answers can never be changed or removed by the student (one attempt per parent)
+        && request.resource.data.parents.diff(resource.data.parents).changedKeys().size() == 0
+        && request.resource.data.parents.diff(resource.data.parents).removedKeys().size() == 0
+        && request.resource.data.parents.size() <= 80;
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- progress summary (derived, rebuildable) ----
+    match /progress/{m} {
+      allow read: if isAdmin() || isStudent(m) || (resource != null && teaches(resource.data.classId));
+      allow create, update: if isStudent(m)
+        && request.resource.data.matric == m
+        && request.resource.data.classId == rosterOf(m).classId;
+      allow update, delete: if isAdmin();   // admin module reset adjusts the summary
+    }
+
+    // ---- module reset history (admin only): original answers kept with status RESET ----
+    match /resets/{r} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.actor == email();
+      allow delete: if isAdmin();           // only by Close semester, after the archive download
+    }
+
+    // ---- audit log (admin only, append-only) ----
+    match /audit/{a} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.actor == email();
+    }
+  }
+}

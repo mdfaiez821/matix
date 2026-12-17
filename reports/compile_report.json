@@ -1,0 +1,345 @@
+{
+ "bank_sha256": "ae4cafa0b52d343421e0ad1d22b2fc22c5a5214fb690b1c54198b0a2464963d3",
+ "bank_version": "16D-17A2",
+ "expected_vs_compiled": {
+  "active_items": {
+   "compiled": 808,
+   "expected": 808
+  },
+  "parent_groups": {
+   "compiled": 471,
+   "expected": 471
+  },
+  "ordered_fields": {
+   "compiled": 4223,
+   "expected": 4223
+  },
+  "readonly_fields": {
+   "compiled": 488,
+   "expected": 488
+  },
+  "independently_checkable": {
+   "compiled": 3735,
+   "expected": 3735
+  },
+  "final_components": {
+   "compiled": 875,
+   "expected": 875
+  },
+  "locked_layouts": {
+   "compiled": 19,
+   "expected": 19
+  },
+  "source_visuals_referenced": {
+   "compiled": 10,
+   "expected": 10
+  }
+ },
+ "count_mismatches": {},
+ "policy_counts": {
+  "policy:EXACT_INTEGER": 655,
+  "policy:MIN_DP": 1406,
+  "policy:EXACT_NUMERIC": 1486,
+  "policy:EXACT_DATE": 48,
+  "policy:READONLY": 488,
+  "policy:EXACT_CHOICE": 120,
+  "policy:EXACT_DURATION": 1,
+  "policy:THEORY_REVIEW": 18,
+  "policy:MANUAL_REVIEW": 1
+ },
+ "approx_keys": 493,
+ "fields_with_alternates": 31,
+ "key_verifications": {
+  "numeric": 3547,
+  "date": 48,
+  "choice": 120,
+  "duration": 1
+ },
+ "key_verification_failures": [],
+ "precision": [
+  {
+   "id": "C4-PREC-01",
+   "uid": "C4::MAT112_3.pdf::B::3(b)",
+   "fields": [
+    "S"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "C4-PREC-02",
+   "uid": "C4::MAT112_4.pdf::B::3(b)",
+   "fields": [
+    "A"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "C4-PREC-03",
+   "uid": "C4::MAT112_5.pdf::B::3(b)",
+   "fields": [
+    "S"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "C4-PREC-04",
+   "uid": "C4::MAT112_10.pdf::B::3(b)(i)",
+   "fields": [
+    "I"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "C4-PREC-05",
+   "uid": "C4::MAT112_10.pdf::B::3(b)(ii)",
+   "fields": [
+    "A"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "C7-PREC-01",
+   "uid": "C7::MAT112_4.pdf::B::6(c)",
+   "fields": [
+    "OPB"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "C7-PREC-02",
+   "uid": "C7::MAT112_5.pdf::B::6(c)",
+   "fields": [
+    "OPB"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "C7-PREC-03",
+   "uid": "C7::MAT112_7.pdf::None::5(b)(iv)",
+   "fields": [
+    "OPB"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "C7-PREC-04",
+   "uid": "C7::MAT112_10.pdf::B::3(a)(ii)",
+   "fields": [
+    "OPB"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "C7-PREC-05",
+   "uid": "C7::MAT112_11.pdf::B::3(a)(ii)",
+   "fields": [
+    "OPB"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "C8-PREC-01",
+   "uid": "C8::MAT112_6.pdf::A::8",
+   "fields": [
+    "BV"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "C8-PREC-02",
+   "uid": "C8::MAT112_7.pdf::None::5(d)",
+   "fields": [
+    "BV"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "C8-PREC-03",
+   "uid": "C8::MAT112_8.pdf::None::5(d)",
+   "fields": [
+    "BV"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "C8-PREC-04",
+   "uid": "C8::MAT112_9.pdf::None::5(d)",
+   "fields": [
+    "BV"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "C8-PREC-05",
+   "uid": "C8::MAT112_10.pdf::A::8",
+   "fields": [
+    "D3"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT2-PREC-01",
+   "uid": "ASSESSMENT2::MAY2026_SET1::Q4(b)(ii)",
+   "fields": [
+    "Iloan"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT2-PREC-02",
+   "uid": "ASSESSMENT2::NOV2025_SET1::CS1(c)",
+   "fields": [
+    "t"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT2-PREC-03",
+   "uid": "ASSESSMENT2::NOV2025_SET1::CS1(d)",
+   "fields": [
+    "k",
+    "periodic"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT2-PREC-04",
+   "uid": "ASSESSMENT2::NOV2025_SET1::CS2 Q2(b)(ii)",
+   "fields": [
+    "arrears"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT2-PREC-05",
+   "uid": "ASSESSMENT2::NOV2025_SET2::CS1(c)",
+   "fields": [
+    "t"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT3-PREC-01",
+   "uid": "ASSESSMENT3::JUL2026::A1",
+   "status": "no_extra_alternate_official_equals_round_or_truncate"
+  },
+  {
+   "id": "ASSESSMENT3-PREC-02",
+   "uid": "ASSESSMENT3::JUNE2025-S2::B1c",
+   "fields": [
+    "profit_loss"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT3-PREC-03",
+   "uid": "ASSESSMENT3::JUNE2025-S2::B4c",
+   "fields": [
+    "OPB"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT3-PREC-04",
+   "uid": "ASSESSMENT3::JUNE2025-S1::A3c",
+   "fields": [
+    "TP"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT3-PREC-05",
+   "uid": "ASSESSMENT3::JUNE2025-S1::B4c",
+   "fields": [
+    "OPB"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT3-PREC-06",
+   "uid": "ASSESSMENT3::JAN2025-S2::A1",
+   "fields": [
+    "L"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT3-PREC-07",
+   "uid": "ASSESSMENT3::JAN2025-S2::B4c",
+   "fields": [
+    "OPB"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT3-PREC-08",
+   "uid": "ASSESSMENT3::JAN2025-S1::B4c",
+   "fields": [
+    "OPB"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT3-PREC-09",
+   "uid": "ASSESSMENT3::JULY2024-S2::2aii",
+   "fields": [
+    "pct_MD"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT3-PREC-10",
+   "uid": "ASSESSMENT3::JULY2024-S2::2aiii",
+   "fields": [
+    "profit_loss"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT3-PREC-11",
+   "uid": "ASSESSMENT3::JULY2024-S1::3av",
+   "fields": [
+    "OPB"
+   ],
+   "status": "compiled_alternate"
+  },
+  {
+   "id": "ASSESSMENT3-PREC-12",
+   "uid": "ASSESSMENT3::JAN2024-S2::3bii",
+   "status": "no_extra_alternate_official_equals_round_or_truncate"
+  },
+  {
+   "id": "FINAL2026-PREC-01",
+   "uid": "FINAL2026::FEB2026::A8",
+   "status": "inactive_locked_not_compiled"
+  },
+  {
+   "id": "FINAL2026-PREC-02",
+   "uid": "FINAL2026::FEB2026::B3:b",
+   "status": "inactive_locked_not_compiled"
+  },
+  {
+   "id": "FINAL2026-PREC-03",
+   "uid": "FINAL2026::FEB2026::B6:c",
+   "status": "inactive_locked_not_compiled"
+  },
+  {
+   "id": "FINAL2026-PREC-04",
+   "uid": "FINAL2026::JUL2026::A8",
+   "status": "inactive_locked_not_compiled"
+  },
+  {
+   "id": "FINAL2026-PREC-05",
+   "uid": "FINAL2026::JUL2026::B6:c",
+   "status": "inactive_locked_not_compiled"
+  },
+  {
+   "id": "ASSESSMENT2-METHOD-01",
+   "uid": "ASSESSMENT2::NOV2025_SET2::CS2(b)(iii)",
+   "status": "retrospective_route_key"
+  }
+ ],
+ "problems": [],
+ "notes": [],
+ "notes_total": 0
+}
