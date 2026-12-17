@@ -1,5 +1,5 @@
 rules_version = '2';
-// MATIX Firestore Security Rules (Batch 17A2: D17-04 login, D17-07 roster, D17-08 roles, D17-09 reset, D17-11 semester close).
+// MATIX Firestore Security Rules (Batch 17B: module reset history in /resets; Batch 17A2: D17-04 login, D17-07 roster, D17-08 roles, D17-09 reset, D17-11 semester close).
 // Identity comes ONLY from the signed-in Firebase Auth token, never from document data sent by the browser.
 //   student  : <matric>@students.matix.app, listed and active in /roster/<matric>
 //   lecturer : verified email listed and active in /lecturers/<email>   (view-only, own classes)
@@ -63,7 +63,14 @@ service cloud.firestore {
       allow create, update: if isStudent(m)
         && request.resource.data.matric == m
         && request.resource.data.classId == rosterOf(m).classId;
-      allow delete: if isAdmin();
+      allow update, delete: if isAdmin();   // admin module reset adjusts the summary
+    }
+
+    // ---- module reset history (admin only): original answers kept with status RESET ----
+    match /resets/{r} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.actor == email();
+      allow delete: if isAdmin();           // only by Close semester, after the archive download
     }
 
     // ---- audit log (admin only, append-only) ----

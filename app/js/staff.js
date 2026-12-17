@@ -2,16 +2,16 @@
 import { esc, medal, modal, download, csv, pct, act, toast, setChrome } from './ui.js';
 import { BADGES, badgeIndex, vkey } from './model.js';
 import { expectedText } from './checker.js';
+import { kindOf, longLabel, shortLabel, accPct, bandColor, twoRadars, accuracyBars } from './viz.js';
 
 let ctx;
 const nav = () => '';
 function staffChrome(h) {
   const admin = ctx.session.role === 'admin';
-  const items = [['/', admin ? 'Overview' : 'My Classes', '⌂', 'Classes']];
-  if (admin) items.push(['/admin/students', 'Student Management', '☰', 'Students'], ['/admin/classes', 'Class Setup', '▦', 'Classes'],
+  const items = [['/', admin ? 'Overview' : 'My Classes', '⌂', admin ? 'Overview' : 'Classes'], ['/performance', 'Performance Analysis', '◎', 'Analysis'], ['/results', 'Results by Module', '▤', 'Results']];
+  if (admin) items.push(['/admin/students', 'Student Management', '☰', 'Students'], ['/admin/classes', 'Class Setup', '▦', 'Setup'],
     ['/admin/lecturers', 'Lecturers', '☺', 'Lecturers'], ['/admin/semester', 'Semester & Export', '⇩', 'Semester'], ['/admin/selftest', 'Rules Test', '✓', 'Rules']);
-  if (admin) items[2][3] = 'Setup';
-  const active = h.startsWith('/class/') || h.startsWith('/student/') ? '/' : h;
+  const active = h.startsWith('/class/') || h.startsWith('/student/') ? '/' : h.split('?')[0];
   setChrome({ title: admin ? 'Admin Console' : 'Lecturer Console', sub: `${ctx.session.email} · ${admin ? 'Admin' : 'Lecturer (view only)'}`,
     nav: items.map((x, i) => [x[0], admin ? `${String(i + 1).padStart(2, '0')}  ${x[1]}` : x[1], x[2], x[3]]), active, foot: 'MAT112 · MATIX',
     actions: '<button type="button" class="btn" id="soBtn">Logout</button>' });
@@ -26,7 +26,10 @@ export async function route(h, c) {
   if (session.role === 'unverified') return msgPage('Verify your email', `We sent a verification link to <b>${esc(session.email)}</b>. Click it, then sign out and sign in again.`, true);
   if (session.role === 'none') return msgPage('No staff access', `<b>${esc(session.email)}</b> is not registered as a lecturer. Ask the admin to add this email.`);
   try {
-    if (h.startsWith('/class/')) await classPage(h.slice(7));
+    const [path, qs] = h.split('?'); const q = new URLSearchParams(qs || '');
+    if (path === '/performance') await performancePage(q);
+    else if (path === '/results') await resultsPage(q);
+    else if (h.startsWith('/class/')) await classPage(h.slice(7));
     else if (h.startsWith('/student/')) { const [cls, m] = h.slice(9).split('/'); await studentPage(cls, m); }
     else if (session.role === 'admin' && h === '/admin/students') await adminStudents();
     else if (session.role === 'admin' && h === '/admin/classes') await adminClasses();
@@ -101,7 +104,6 @@ async function studentPage(classId, matric) {
   const byMod = {};
   for (const [pid, a] of Object.entries(attempts)) (byMod[pid.split('::')[0]] ||= []).push([pid, a]);
   const mods = await Promise.all(man.modules.map((m) => ctx.getModule(m.id)));
-  const admin = ctx.session.role === 'admin';
   ctx.$app.innerHTML = nav(ctx.session.role) + `
   <div class="crumbs"><a href="#/">Classes</a> › <a href="#/class/${encodeURIComponent(classId)}">${esc(classId)}</a> › ${esc(r?.name || matric)}</div>
   ${heading(r?.name || matric, 'Student')}<section class="card"><p class="small muted">${esc(matric)} · ${Object.keys(attempts).length} / ${man.total_parents} questions checked</p></section>
@@ -115,13 +117,92 @@ async function studentPage(classId, matric) {
         const v = a.values?.[k]; return `<tr><td>${esc(uid.split('::').pop())} · ${esc(fid)}</td><td>${esc(typeof v === 'object' ? `${v?.y}y ${v?.m}m` : v)}</td>
         <td>${res.status === 'correct' ? '<span class="chip done">correct</span>' : res.status === 'pending_review' ? '<span class="chip wait">review</span>' : '<span class="chip" style="background:var(--bad-soft);color:var(--bad)">incorrect</span>'}</td>
         <td class="small">${f ? esc(expectedText(f)).slice(0, 160) : ''}</td></tr>`; }).join('')}</tbody></table></div>
-      ${admin ? `<button class="btn danger" data-reset="${esc(pid)}" data-mod="${mod.id}">Reset this question (admin)</button>` : ''}</div>`; }).join('') || '<p class="small muted">Nothing checked yet.</p>'}</details>`; }).join('')}`;
+      </div>`; }).join('') || '<p class="small muted">Nothing checked yet.</p>'}</details>`; }).join('')}`;
+}
+
+
+// ---------------- shared: class picker + per-student module numbers ----------------
+async function classData(classId) {
+  const [roster, prog] = await Promise.all([ctx.cloud.classRoster(classId), ctx.cloud.classProgress(classId)]);
+  const pm = Object.fromEntries(prog.map((p) => [p.matric, p]));
+  return roster.filter((r) => r.active !== false).sort((a, b) => a.name.localeCompare(b.name)).map((r) => ({ r, p: pm[r.matric] || {} }));
+}
+const accRow = (p, modules) => Object.fromEntries(modules.map((m) => [m.id, accPct((p.accByModule || {})[m.id])]));
+const compRow = (p, modules) => Object.fromEntries(modules.map((m) => { const d = (p.byModule || {})[m.id] || 0; return [m.id, d ? Math.round((100 * d) / m.parents) : null]; }));
+function classAvg(rows, modules) {
+  return Object.fromEntries(modules.map((m) => { const v = rows.map((x) => x[m.id]).filter((x) => x != null); return [m.id, v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null]; }));
+}
+const go = (path, params) => { location.hash = `#${path}?${new URLSearchParams(params)}`; };
+const opt = (v, t, sel) => `<option value="${esc(v)}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(t)}</option>`;
+const fmtTime = (t) => (t?.toDate ? t.toDate().toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+
+// ---------------- performance analysis: class heatmap + two radars + bars ----------------
+async function performancePage(q) {
+  const [classes, man] = await Promise.all([myClasses(), ctx.getManifest()]);
+  if (!classes.length) { ctx.$app.innerHTML = heading('Performance Analysis', 'No classes') + '<div class="card muted">No classes assigned yet.</div>'; return; }
+  const classId = classes.some((c) => c.id === q.get('class')) ? q.get('class') : classes[0].id;
+  const metric = q.get('show') === 'completion' ? 'completion' : 'accuracy';
+  const data = await classData(classId); const mods = man.modules;
+  const rows = data.map(({ r, p }) => ({ r, v: metric === 'accuracy' ? accRow(p, mods) : compRow(p, mods), acc: accRow(p, mods) }));
+  const avg = classAvg(rows.map((x) => x.v), mods), avgAcc = classAvg(rows.map((x) => x.acc), mods);
+  const sel = rows.find((x) => x.r.matric === q.get('s')) || rows[0];
+  ctx.$app.innerHTML = heading('Performance Analysis', ctx.session.role === 'admin' ? 'All classes' : 'Lecturer · view only') + `
+  <div class="card toolbar"><label>Class<select id="pc">${classes.map((c) => opt(c.id, `${c.id} · ${c.name || c.id}`, classId)).join('')}</select></label>
+    <label>Show<select id="pm">${opt('accuracy', 'Accuracy %', metric)}${opt('completion', 'Completion %', metric)}</select></label>
+    <button class="btn" id="pexp">Export CSV</button></div>
+  <div class="lg2"><span><i style="background:#0d7a55"></i>≥85%</span><span><i style="background:#2f5bd3"></i>70–84%</span><span><i style="background:#c27a0e"></i>50–69%</span><span><i style="background:#b4232f"></i>&lt;50%</span><span><i style="background:#eef2f7;border:1px solid #dfe6ef"></i>Not started</span><span>· Click a name to see that student below</span></div>
+  ${rows.length ? `<div class="hm"><table><thead><tr><th class="n">Student (${rows.length})</th>${mods.map((m) => `<th class="${kindOf(m.id)}">${esc(shortLabel(m.id))}</th>`).join('')}</tr></thead><tbody>
+  ${rows.map((x) => `<tr class="${x === sel ? 'sel' : ''}"><td class="n" data-s="${esc(x.r.matric)}">${esc(x.r.name)}</td>${mods.map((m) => { const v = x.v[m.id]; return `<td class="c"><span class="${v == null ? 'e' : ''}" style="background:${bandColor(v)}">${v == null ? '·' : v}</span></td>`; }).join('')}</tr>`).join('')}
+  <tr class="avg"><td class="n">Class average</td>${mods.map((m) => { const v = avg[m.id]; return `<td class="c"><span class="${v == null ? 'e' : ''}" style="background:${bandColor(v)}">${v ?? '·'}</span></td>`; }).join('')}</tr></tbody></table></div>` : '<div class="card muted">No students in this class yet.</div>'}
+  <p class="small muted">Numbers update when each student's app syncs. Accuracy = answers correct when checked ÷ answers checked (theory awaiting review not counted).</p>
+  ${sel ? `<div class="sectionhead"><div><div class="eyebrow">Selected student · ${esc(sel.r.matric)}</div><h2>${esc(sel.r.name)}</h2></div><a class="btn" href="#/student/${encodeURIComponent(classId)}/${encodeURIComponent(sel.r.matric)}">View answers</a></div>
+    ${twoRadars(mods, sel.acc, avgAcc, sel.r.name.split(' ')[0])}
+    <div class="card stack"><h3>Accuracy by module <small class="muted" style="font-weight:500">(grey tick = class average)</small></h3>${accuracyBars(mods, sel.acc, avgAcc)}</div>` : ''}`;
+  document.getElementById('pc').addEventListener('change', (e) => go('/performance', { class: e.target.value, show: metric }));
+  document.getElementById('pm').addEventListener('change', (e) => go('/performance', { class: classId, show: e.target.value }));
+  for (const td of document.querySelectorAll('td[data-s]')) td.addEventListener('click', () => go('/performance', { class: classId, show: metric, s: td.dataset.s }));
+  document.getElementById('pexp').addEventListener('click', () => {
+    const head = ['Matric', 'Name', 'Class', ...mods.map((m) => `${m.id} ${metric}%`)];
+    download(`MATIX_${classId}_${metric}_${new Date().toISOString().slice(0, 10)}.csv`, csv([head, ...rows.map((x) => [x.r.matric, x.r.name, classId, ...mods.map((m) => x.v[m.id] ?? '')]), ['', 'Class average', classId, ...mods.map((m) => avg[m.id] ?? '')]]), 'text/csv');
+  });
+}
+
+// ---------------- results by module (+ admin reset of one module for one student) ----------------
+async function resultsPage(q) {
+  const [classes, man] = await Promise.all([myClasses(), ctx.getManifest()]);
+  if (!classes.length) { ctx.$app.innerHTML = heading('Results by Module', 'No classes') + '<div class="card muted">No classes assigned yet.</div>'; return; }
+  const admin = ctx.session.role === 'admin';
+  const classId = classes.some((c) => c.id === q.get('class')) ? q.get('class') : classes[0].id;
+  const mod = man.modules.find((m) => m.id === q.get('module')) || man.modules[0];
+  const [data, resets] = await Promise.all([classData(classId), admin ? ctx.cloud.listResets(classId).catch(() => []) : []]);
+  const hist = resets.filter((x) => x.module === mod.id).sort((a, b) => (b.at?.seconds || 0) - (a.at?.seconds || 0));
+  ctx.$app.innerHTML = heading('Results by Module', admin ? 'Admin' : 'Lecturer · view only') + `
+  <div class="card toolbar"><label>Class<select id="rc">${classes.map((c) => opt(c.id, `${c.id} · ${c.name || c.id}`, classId)).join('')}</select></label>
+    <label>Module<select id="rm">${man.modules.map((m) => opt(m.id, `${longLabel(m.id)} · ${m.title.split(': ').slice(1).join(': ') || m.title}`, mod.id)).join('')}</select></label>
+    <button class="btn" id="rexp">Export CSV</button></div>
+  ${admin ? `<div class="notice">Reset clears <b>one module for one student</b> so they can answer it again. Their checked answers are <b>kept in the reset history</b> (status RESET) with your reason, and recorded in the audit log.</div>` : ''}
+  <div class="card tablewrap"><table><thead><tr><th class="hide-sm">Matric</th><th>Name</th><th>Done</th><th>Accuracy</th><th class="hide-sm">Last sync</th>${admin ? '<th>Action</th>' : ''}</tr></thead><tbody>
+  ${data.map(({ r, p }) => { const d = (p.byModule || {})[mod.id] || 0, a = accPct((p.accByModule || {})[mod.id]);
+    return `<tr><td class="hide-sm">${esc(r.matric)}</td><td><a href="#/student/${encodeURIComponent(classId)}/${encodeURIComponent(r.matric)}">${esc(r.name)}</a></td><td>${d}&nbsp;/&nbsp;${mod.parents}</td>
+    <td>${a == null ? '—' : `<span class="pill" style="background:${bandColor(a)};color:#fff">${a}%</span>`}</td><td class="small hide-sm">${fmtTime(p.updatedAt)}</td>
+    ${admin ? `<td>${d ? `<button class="btn sm danger" data-reset="${esc(r.matric)}" data-name="${esc(r.name)}" data-n="${d}">Reset</button>` : '<span class="pill">No answers</span>'}</td>` : ''}</tr>`; }).join('') || `<tr><td colspan="6" class="muted">No students in this class.</td></tr>`}
+  </tbody></table></div>
+  ${admin ? `<div class="card stack"><h3>Reset history · ${esc(longLabel(mod.id))}</h3>${hist.length ? `<div class="tablewrap"><table><thead><tr><th>When</th><th>Student</th><th>Answers kept</th><th>Reason</th><th>By</th></tr></thead><tbody>
+    ${hist.map((x) => `<tr><td class="small">${fmtTime(x.at)}</td><td>${esc(x.matric)}</td><td>${x.count}</td><td>${esc(x.reason)}</td><td class="small">${esc(x.actor)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">No resets for this module in this class.</p>'}</div>` : ''}`;
+  document.getElementById('rc').addEventListener('change', (e) => go('/results', { class: e.target.value, module: mod.id }));
+  document.getElementById('rm').addEventListener('change', (e) => go('/results', { class: classId, module: e.target.value }));
+  document.getElementById('rexp').addEventListener('click', () => {
+    const head = ['Matric', 'Name', 'Class', 'Module', 'Done', 'Total', 'Accuracy %', 'Last sync'];
+    download(`MATIX_${classId}_${mod.id}_${new Date().toISOString().slice(0, 10)}.csv`, csv([head, ...data.map(({ r, p }) => [r.matric, r.name, classId, mod.id, (p.byModule || {})[mod.id] || 0, mod.parents, accPct((p.accByModule || {})[mod.id]) ?? '', p.updatedAt?.toDate ? p.updatedAt.toDate().toISOString() : ''])]), 'text/csv');
+  });
   for (const b of document.querySelectorAll('[data-reset]')) b.addEventListener('click', async () => {
-    const res = await modal(`<h2>Reset this question?</h2><p>The student's checked answer for this question is removed and they can check it once more. This is recorded in the audit log.</p>
-      <div class="field full"><label>Reason (required)</label><input type="text" name="reason"></div>
-      <div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn danger" data-r="ok">Reset</button></div>`);
-    if (res?.r !== 'ok' || !res.vals.reason?.trim()) return;
-    if (await act(b, () => ctx.cloud.resetAttempt(matric, b.dataset.mod, b.dataset.reset, res.vals.reason.trim()).then(() => true), 'Question reset')) studentPage(classId, matric);
+    const res = await modal(`<h2>Reset ${esc(longLabel(mod.id))} for ${esc(b.dataset.name)}?</h2>
+      <p>${b.dataset.n} checked question(s) will be moved to the reset history (status RESET). The original answers are kept, not deleted. The student can answer ${esc(longLabel(mod.id))} again after their app syncs.</p>
+      <div class="field full"><label>Reason (required)</label><input type="text" name="reason" placeholder="e.g. technical problem during test"></div>
+      <div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn danger" data-r="ok">Reset submission</button></div>`);
+    if (res?.r !== 'ok') return;
+    if (!res.vals.reason?.trim()) { toast('A reason is required — nothing was reset.', 'err'); return; }
+    if (await act(b, () => ctx.cloud.resetModule(b.dataset.reset, classId, mod.id, res.vals.reason.trim()), `${longLabel(mod.id)} reset for ${b.dataset.name}`) !== undefined) resultsPage(q);
   });
 }
 
@@ -229,7 +310,7 @@ async function adminSemester() {
     <button class="btn primary" id="saveSem" style="margin-top:8px">Save</button></section>
   <section class="card"><h2>1. Download archive</h2><p class="small">Downloads everything for this semester: an Excel-readable CSV summary and a complete JSON backup.</p>
     <button class="btn" id="exp">Download archive</button> <span id="expMsg" class="small"></span></section>
-  <section class="card"><h2>2. Close semester</h2><p class="small">Deletes all students, progress and checked answers. Classes, lecturers, your admin account and the question bank stay. Only possible after step 1 in this session.</p>
+  <section class="card"><h2>2. Close semester</h2><p class="small">Deletes all students, progress, checked answers and reset history. Classes, lecturers, your admin account and the question bank stay. Only possible after step 1 in this session.</p>
     <button class="btn danger" id="close" ${exportedThisSession ? '' : 'disabled'}>Close semester…</button> <span id="closeMsg" class="small"></span></section>`;
   document.getElementById('saveSem').addEventListener('click', async (e) => {
     const v = document.getElementById('sem').value.trim(); if (!v) { toast('Enter a semester name first', 'err'); return; }
@@ -251,6 +332,13 @@ async function adminSemester() {
       const [uid, fid] = k.split('|'); comp.push([a.matric, a.module, pid, uid, fid, at.values?.[k], r.status, at.at ? new Date(at.at).toISOString() : '']);
     }
     download(`MATIX_${sem}_answers.csv`, csv(comp), 'text/csv');
+    if (data.resets?.length) {
+      const rs = [['Matric', 'Class', 'Module', 'Question', 'Item', 'Box', 'Answer', 'Result', 'Reset reason', 'Reset by', 'Reset at']];
+      for (const x of data.resets) for (const [pid, at] of Object.entries(x.parents || {})) for (const [k, r] of Object.entries(at.results || {})) {
+        const [uid, fid] = k.split('|'); rs.push([x.matric, x.classId, x.module, pid, uid, fid, at.values?.[k], r.status, x.reason, x.actor, x.at?.toDate ? x.at.toDate().toISOString() : '']);
+      }
+      download(`MATIX_${sem}_reset_history.csv`, csv(rs), 'text/csv');
+    }
     exportedThisSession = true; m.textContent = `Downloaded: ${data.roster.length} students, ${comp.length - 1} answer rows. Keep these files safe.`;
     document.getElementById('close').disabled = false;
   }));

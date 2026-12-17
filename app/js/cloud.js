@@ -192,21 +192,40 @@ export async function deleteStudent(matric, modules) {
   for (const m of modules) b.delete(doc(db, 'attempts', attemptDocId(matric, m)));
   await b.commit(); await audit('student.delete', matric);
 }
-// D17-09: admin-only reset of one checked question, with a reason in the audit log.
-export async function resetAttempt(matric, module, parentId, reason) {
-  await setDoc(doc(db, 'attempts', attemptDocId(matric, module)), { parents: { [parentId]: deleteField() } }, { merge: true });
-  await audit('attempt.reset', `${matric}/${parentId}`, { reason });
+// D17-09 (revised 17B, like the original GAS portal): admin resets ONE MODULE for ONE student.
+// The checked answers are not destroyed: they are copied to /resets with the reason (status RESET),
+// then removed from the live attempt so the student can answer the module again.
+export async function resetModule(matric, classId, module, reason) {
+  const m = normMatric(matric);
+  const ref = doc(db, 'attempts', attemptDocId(m, module));
+  const snap = await getDoc(ref);
+  if (!snap.exists() || !Object.keys(snap.data().parents || {}).length) throw new Error('This student has no checked answers in this module.');
+  const parents = snap.data().parents;
+  const prog = await getDoc(doc(db, 'progress', m));
+  const b = writeBatch(db);
+  b.set(doc(collection(db, 'resets')), { matric: m, classId, module, count: Object.keys(parents).length, parents, reason, status: 'RESET', actor: auth.currentUser.email.toLowerCase(), at: serverTimestamp() });
+  b.delete(ref);
+  if (prog.exists()) {
+    const p = prog.data(); const n = (p.byModule || {})[module] || 0;
+    b.update(doc(db, 'progress', m), { [`byModule.${module}`]: 0, [`accByModule.${module}`]: deleteField(), done: Math.max(0, (p.done || 0) - n) });
+  }
+  await b.commit();
+  await audit('module.reset', `${m}/${module}`, { reason, count: Object.keys(parents).length });
+  return Object.keys(parents).length;
+}
+export async function listResets(classId) {
+  return (await getDocs(query(collection(db, 'resets'), where('classId', '==', classId)))).docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
 // D17-11: full export, then close the semester (only after the export has been downloaded).
 export async function exportAll() {
-  const [roster, progress, attempts, classes, lecturers] = await Promise.all(['roster', 'progress', 'attempts', 'classes', 'lecturers']
+  const [roster, progress, attempts, classes, lecturers, resets] = await Promise.all(['roster', 'progress', 'attempts', 'classes', 'lecturers', 'resets']
     .map((c) => getDocs(collection(db, c)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))));
-  return { exportedAt: new Date().toISOString(), config: await getConfig(), classes, lecturers, roster, progress, attempts };
+  return { exportedAt: new Date().toISOString(), config: await getConfig(), classes, lecturers, roster, progress, attempts, resets };
 }
 export async function closeSemester(onProgress) {
   let n = 0;
-  for (const c of ['attempts', 'progress', 'roster']) {
+  for (const c of ['attempts', 'resets', 'progress', 'roster']) {
     const snaps = await getDocs(collection(db, c));
     for (let i = 0; i < snaps.docs.length; i += 450) {
       const b = writeBatch(db); snaps.docs.slice(i, i + 450).forEach((d) => b.delete(d.ref)); await b.commit();
@@ -248,6 +267,8 @@ export async function rulesSelfTest(log) {
   await expect('student lists the roster', 'deny', () => getDocs(collection(sdb, 'roster')));
   await expect('student edits own roster entry', 'deny', () => setDoc(doc(sdb, 'roster', A), { classId: 'other' }, { merge: true }));
   await expect('student writes audit log', 'deny', () => addDoc(collection(sdb, 'audit'), { actor: studentEmail(A) }));
+  await expect('student reads reset history', 'deny', () => getDocs(collection(sdb, 'resets')));
+  await expect('student writes reset history', 'deny', () => addDoc(collection(sdb, 'resets'), { matric: A, classId: cls, module: 'C1' }));
   await expect('student makes self lecturer', 'deny', () => setDoc(doc(sdb, 'lecturers', studentEmail(A)), { active: true, classIds: [cls] }));
   await signOut(sAuth);
   await setDoc(doc(db, 'roster', A), { active: false }, { merge: true });

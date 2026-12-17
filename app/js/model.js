@@ -85,6 +85,18 @@ export function summarize(results) {
   return s;
 }
 
+// Per-module accuracy counts from checked attempts: {module: {c: correct, n: evaluated}}.
+// Theory awaiting review is not counted. Modules with nothing evaluated are left out (never zero).
+export function moduleAccuracy(attempts) {
+  const out = {};
+  for (const [pid, a] of Object.entries(attempts || {})) {
+    const s = summarize(a.results); if (!s.comp) continue;
+    const m = pid.split('::')[0]; const o = (out[m] ||= { c: 0, n: 0 });
+    o.c += s.compCorrect; o.n += s.comp;
+  }
+  return out;
+}
+
 // QMT634 badge logic (D17-06): completion %, not accuracy.
 export const BADGES = ['Noob', 'Rookie', 'Beginner', 'Apprentice', 'Explorer', 'Achiever', 'Advanced', 'Elite', 'Master', 'Legend'];
 export function badgeIndex(done, total) {
