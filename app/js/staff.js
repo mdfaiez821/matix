@@ -13,7 +13,7 @@ function staffChrome(h) {
     ['/admin/lecturers', 'Lecturers', '☺', 'Lecturers'], ['/admin/semester', 'Semester & Export', '⇩', 'Semester'], ['/admin/selftest', 'Rules Test', '✓', 'Rules']);
   const active = h.startsWith('/class/') || h.startsWith('/student/') ? '/' : h.split('?')[0];
   setChrome({ title: admin ? 'Admin Console' : 'Lecturer Console', sub: `${ctx.session.email} · ${admin ? 'Admin' : 'Lecturer (view only)'}`,
-    nav: items.map((x, i) => [x[0], admin ? `${String(i + 1).padStart(2, '0')}  ${x[1]}` : x[1], x[2], x[3]]), active, foot: 'MAT112 · MATIX · build 17B.3',
+    nav: items.map((x, i) => [x[0], admin ? `${String(i + 1).padStart(2, '0')}  ${x[1]}` : x[1], x[2], x[3]]), active, foot: 'MAT112 · MATIX · build 17B.4',
     actions: '<button type="button" class="btn" id="soBtn">Logout</button>' });
 }
 const heading = (t, d = '', btn = '') => `<div class="sectionhead"><div><div class="eyebrow">${esc(d)}</div><h1>${esc(t)}</h1></div>${btn}</div>`;
@@ -133,23 +133,46 @@ function classAvg(rows, modules) {
   return Object.fromEntries(modules.map((m) => { const v = rows.map((x) => x[m.id]).filter((x) => x != null); return [m.id, v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null]; }));
 }
 const go = (path, params) => { location.hash = `#${path}?${new URLSearchParams(params)}`; };
-const opt = (v, t, sel) => `<option value="${esc(v)}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(t)}</option>`;
 const fmtTime = (t) => (t?.toDate ? t.toDate().toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+
+// ---------------- picker: two rows of buttons; results appear only after both are chosen ----------------
+const sortedClasses = (cs) => cs.slice().sort((x, y) => x.id.localeCompare(y.id));
+function pickRow(n, label, done, key, items, cur) {
+  return `<div class="prow"><div class="plab ${done ? 'done' : ''}"><i>${done ? '✓' : n}</i>${esc(label)}</div><div class="pchips">
+    ${items.map((it) => `<button type="button" class="pch ${it.cls || ''} ${cur === it.v ? 'on' : ''}" data-pk="${key}" data-v="${esc(it.v)}" title="${esc(it.title || it.t)}">${esc(it.t)}</button>`).join('')}</div></div>`;
+}
+function pickerEmpty(missing, chosen) {
+  return `<div class="pempty"><b>Choose ${esc(missing.join(' and '))} above</b><span>Results appear after both rows are selected.</span>
+    <div class="psteps">${chosen.map(([ok, t]) => `<span class="${ok ? 'ok' : ''}">${esc(t)}</span>`).join('')}</div></div>`;
+}
+function bindPicker(path, state) {
+  for (const b of document.querySelectorAll('[data-pk]')) b.addEventListener('click', () => {
+    const next = { ...state }; next[b.dataset.pk] = state[b.dataset.pk] === b.dataset.v ? '' : b.dataset.v;
+    const params = Object.fromEntries(Object.entries(next).filter(([, v]) => v)); go(path, params);
+  });
+}
+const modChip = (m) => ({ v: m.id, t: shortLabel(m.id), cls: kindOf(m.id) === 'c' ? '' : kindOf(m.id), title: `${longLabel(m.id)} · ${m.title.split(': ').slice(1).join(': ') || m.title}` });
 
 // ---------------- performance analysis: class heatmap + two radars + bars ----------------
 async function performancePage(q) {
   const [classes, man] = await Promise.all([myClasses(), ctx.getManifest()]);
-  if (!classes.length) { ctx.$app.innerHTML = heading('Performance Analysis', 'No classes') + '<div class="card muted">No classes assigned yet.</div>'; return; }
-  const classId = classes.some((c) => c.id === q.get('class')) ? q.get('class') : classes[0].id;
-  const metric = q.get('show') === 'completion' ? 'completion' : 'accuracy';
+  const sub = ctx.session.role === 'admin' ? 'Admin' : 'Lecturer · view only';
+  if (!classes.length) { ctx.$app.innerHTML = heading('Performance Analysis', sub) + '<div class="card muted">No classes assigned yet.</div>'; return; }
+  const classId = classes.some((c) => c.id === q.get('class')) ? q.get('class') : '';
+  const metric = ['accuracy', 'completion'].includes(q.get('show')) ? q.get('show') : '';
+  const pick = `<div class="card picker">${pickRow(1, 'Class', !!classId, 'class', sortedClasses(classes).map((c) => ({ v: c.id, t: c.id, title: c.name || c.id })), classId)}
+    <div class="pdiv"></div>${pickRow(2, 'Show', !!metric, 'show', [{ v: 'accuracy', t: 'Accuracy %' }, { v: 'completion', t: 'Completion %' }], metric)}</div>`;
+  if (!classId || !metric) {
+    ctx.$app.innerHTML = heading('Performance Analysis', sub) + pick + pickerEmpty([!classId && 'a class', !metric && 'what to show'].filter(Boolean),
+      [[!!classId, classId ? `✓ ${classId}` : '1 · Class'], [!!metric, metric ? `✓ ${metric === 'accuracy' ? 'Accuracy' : 'Completion'}` : '2 · Show']]);
+    bindPicker('/performance', { class: classId, show: metric }); return;
+  }
   const data = await classData(classId); const mods = man.modules;
   const rows = data.map(({ r, p }) => ({ r, v: metric === 'accuracy' ? accRow(p, mods) : compRow(p, mods), acc: accRow(p, mods) }));
   const avg = classAvg(rows.map((x) => x.v), mods), avgAcc = classAvg(rows.map((x) => x.acc), mods);
   const sel = rows.find((x) => x.r.matric === q.get('s')) || rows[0];
-  ctx.$app.innerHTML = heading('Performance Analysis', ctx.session.role === 'admin' ? 'All classes' : 'Lecturer · view only') + `
-  <div class="card toolbar"><label>Class<select id="pc">${classes.map((c) => opt(c.id, `${c.id} · ${c.name || c.id}`, classId)).join('')}</select></label>
-    <label>Show<select id="pm">${opt('accuracy', 'Accuracy %', metric)}${opt('completion', 'Completion %', metric)}</select></label>
-    <button class="btn" id="pexp">Export CSV</button></div>
+  ctx.$app.innerHTML = heading('Performance Analysis', sub) + pick + `
+  <div class="pchosen">Showing <b>${esc(classId)}</b> · <b>${metric === 'accuracy' ? 'Accuracy %' : 'Completion %'}</b> · ${rows.length} students <button class="btn" id="pexp">Export CSV</button></div>
   <div class="lg2"><span><i style="background:#0d7a55"></i>≥85%</span><span><i style="background:#2f5bd3"></i>70–84%</span><span><i style="background:#c27a0e"></i>50–69%</span><span><i style="background:#b4232f"></i>&lt;50%</span><span><i style="background:#eef2f7;border:1px solid #dfe6ef"></i>Not started</span><span>· Click a name to see that student below</span></div>
   ${rows.length ? `<div class="hm"><table><thead><tr><th class="n">Student (${rows.length})</th>${mods.map((m) => `<th class="${kindOf(m.id)}">${esc(shortLabel(m.id))}</th>`).join('')}</tr></thead><tbody>
   ${rows.map((x) => `<tr class="${x === sel ? 'sel' : ''}"><td class="n" data-s="${esc(x.r.matric)}">${esc(x.r.name)}</td>${mods.map((m) => { const v = x.v[m.id]; return `<td class="c"><span class="${v == null ? 'e' : ''}" style="background:${bandColor(v)}">${v == null ? '·' : v}</span></td>`; }).join('')}</tr>`).join('')}
@@ -158,8 +181,7 @@ async function performancePage(q) {
   ${sel ? `<div class="sectionhead"><div><div class="eyebrow">Selected student · ${esc(sel.r.matric)}</div><h2>${esc(sel.r.name)}</h2></div><a class="btn" href="#/student/${encodeURIComponent(classId)}/${encodeURIComponent(sel.r.matric)}">View answers</a></div>
     ${twoRadars(mods, sel.acc, avgAcc, sel.r.name.split(' ')[0])}
     <div class="card stack"><h3>Accuracy by module <small class="muted" style="font-weight:500">(grey tick = class average)</small></h3>${accuracyBars(mods, sel.acc, avgAcc)}</div>` : ''}`;
-  document.getElementById('pc').addEventListener('change', (e) => go('/performance', { class: e.target.value, show: metric }));
-  document.getElementById('pm').addEventListener('change', (e) => go('/performance', { class: classId, show: e.target.value }));
+  bindPicker('/performance', { class: classId, show: metric });
   for (const td of document.querySelectorAll('td[data-s]')) td.addEventListener('click', () => go('/performance', { class: classId, show: metric, s: td.dataset.s }));
   document.getElementById('pexp').addEventListener('click', () => {
     const head = ['Matric', 'Name', 'Class', ...mods.map((m) => `${m.id} ${metric}%`)];
@@ -170,16 +192,21 @@ async function performancePage(q) {
 // ---------------- results by module (+ admin reset of one module for one student) ----------------
 async function resultsPage(q) {
   const [classes, man] = await Promise.all([myClasses(), ctx.getManifest()]);
-  if (!classes.length) { ctx.$app.innerHTML = heading('Results by Module', 'No classes') + '<div class="card muted">No classes assigned yet.</div>'; return; }
-  const admin = ctx.session.role === 'admin';
-  const classId = classes.some((c) => c.id === q.get('class')) ? q.get('class') : classes[0].id;
-  const mod = man.modules.find((m) => m.id === q.get('module')) || man.modules[0];
+  const admin = ctx.session.role === 'admin'; const sub = admin ? 'Admin' : 'Lecturer · view only';
+  if (!classes.length) { ctx.$app.innerHTML = heading('Results by Module', sub) + '<div class="card muted">No classes assigned yet.</div>'; return; }
+  const classId = classes.some((c) => c.id === q.get('class')) ? q.get('class') : '';
+  const mod = man.modules.find((m) => m.id === q.get('module'));
+  const pick = `<div class="card picker">${pickRow(1, 'Class', !!classId, 'class', sortedClasses(classes).map((c) => ({ v: c.id, t: c.id, title: c.name || c.id })), classId)}
+    <div class="pdiv"></div>${pickRow(2, 'Module', !!mod, 'module', man.modules.map(modChip), mod?.id)}</div>`;
+  if (!classId || !mod) {
+    ctx.$app.innerHTML = heading('Results by Module', sub) + pick + pickerEmpty([!classId && 'a class', !mod && 'a module'].filter(Boolean),
+      [[!!classId, classId ? `✓ ${classId}` : '1 · Class'], [!!mod, mod ? `✓ ${shortLabel(mod.id)}` : '2 · Module']]);
+    bindPicker('/results', { class: classId, module: mod?.id || '' }); return;
+  }
   const [data, resets] = await Promise.all([classData(classId), admin ? ctx.cloud.listResets(classId).catch(() => []) : []]);
   const hist = resets.filter((x) => x.module === mod.id).sort((a, b) => (b.at?.seconds || 0) - (a.at?.seconds || 0));
-  ctx.$app.innerHTML = heading('Results by Module', admin ? 'Admin' : 'Lecturer · view only') + `
-  <div class="card toolbar"><label>Class<select id="rc">${classes.map((c) => opt(c.id, `${c.id} · ${c.name || c.id}`, classId)).join('')}</select></label>
-    <label>Module<select id="rm">${man.modules.map((m) => opt(m.id, `${longLabel(m.id)} · ${m.title.split(': ').slice(1).join(': ') || m.title}`, mod.id)).join('')}</select></label>
-    <button class="btn" id="rexp">Export CSV</button></div>
+  ctx.$app.innerHTML = heading('Results by Module', sub) + pick + `
+  <div class="pchosen">Showing <b>${esc(classId)}</b> · <b>${esc(longLabel(mod.id))}</b> · ${data.length} students <button class="btn" id="rexp">Export CSV</button></div>
   ${admin ? `<div class="notice">Reset clears <b>one module for one student</b> so they can answer it again. Their checked answers are <b>kept in the reset history</b> (status RESET) and recorded in the audit log.</div>` : ''}
   <div class="card tablewrap"><table><thead><tr><th class="hide-sm">Matric</th><th>Name</th><th>Done</th><th>Accuracy</th><th class="hide-sm">Last sync</th>${admin ? '<th>Action</th>' : ''}</tr></thead><tbody>
   ${data.map(({ r, p }) => { const d = (p.byModule || {})[mod.id] || 0, a = accPct((p.accByModule || {})[mod.id]);
@@ -189,8 +216,7 @@ async function resultsPage(q) {
   </tbody></table></div>
   ${admin ? `<div class="card stack"><h3>Reset history · ${esc(longLabel(mod.id))}</h3>${hist.length ? `<div class="tablewrap"><table><thead><tr><th>When</th><th>Student</th><th>Answers kept</th><th>By</th></tr></thead><tbody>
     ${hist.map((x) => `<tr><td class="small">${fmtTime(x.at)}</td><td>${esc(x.matric)}</td><td>${x.count}</td><td class="small">${esc(x.actor)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">No resets for this module in this class.</p>'}</div>` : ''}`;
-  document.getElementById('rc').addEventListener('change', (e) => go('/results', { class: e.target.value, module: mod.id }));
-  document.getElementById('rm').addEventListener('change', (e) => go('/results', { class: classId, module: e.target.value }));
+  bindPicker('/results', { class: classId, module: mod.id });
   document.getElementById('rexp').addEventListener('click', () => {
     const head = ['Matric', 'Name', 'Class', 'Module', 'Done', 'Total', 'Accuracy %', 'Last sync'];
     download(`MATIX_${classId}_${mod.id}_${new Date().toISOString().slice(0, 10)}.csv`, csv([head, ...data.map(({ r, p }) => [r.matric, r.name, classId, mod.id, (p.byModule || {})[mod.id] || 0, mod.parents, accPct((p.accByModule || {})[mod.id]) ?? '', p.updatedAt?.toDate ? p.updatedAt.toDate().toISOString() : ''])]), 'text/csv');
@@ -354,7 +380,7 @@ async function adminSemester() {
 // ---------------- admin: rules self-test ----------------
 async function adminSelfTest() {
   ctx.$app.innerHTML = nav('admin') + heading('Security Rules Self-test', 'Admin') + `<section class="card stack">
-    <p class="small"><b>Build 17B.3 — expect 15 checks.</b> Creates two temporary test students (zztest000001/2) in a temporary class, tries allowed and forbidden actions against the live rules, then deletes the test data. Needs about 2 new accounts the first time.</p>
+    <p class="small"><b>Build 17B.4 — expect 15 checks.</b> Creates two temporary test students (zztest000001/2) in a temporary class, tries allowed and forbidden actions against the live rules, then deletes the test data. Needs about 2 new accounts the first time.</p>
     <button class="btn primary" id="run">Run test</button></section><section class="card"><table class="src"><thead><tr><th>Check</th><th>Got</th><th></th></tr></thead><tbody id="out"></tbody></table></section>`;
   document.getElementById('run').addEventListener('click', async (e) => {
     e.target.disabled = true; const out = document.getElementById('out'); out.innerHTML = '';
