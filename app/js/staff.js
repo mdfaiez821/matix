@@ -13,7 +13,7 @@ function staffChrome(h) {
     ['/admin/lecturers', 'Lecturers', '☺', 'Lecturers'], ['/admin/semester', 'Semester & Export', '⇩', 'Semester'], ['/admin/selftest', 'Rules Test', '✓', 'Rules']);
   const active = h.startsWith('/class/') || h.startsWith('/student/') ? '/' : h.split('?')[0];
   setChrome({ title: admin ? 'Admin Console' : 'Lecturer Console', sub: `${ctx.session.email} · ${admin ? 'Admin' : 'Lecturer (view only)'}`,
-    nav: items.map((x, i) => [x[0], admin ? `${String(i + 1).padStart(2, '0')}  ${x[1]}` : x[1], x[2], x[3]]), active, foot: 'MAT112 · MATIX · build 17B.2',
+    nav: items.map((x, i) => [x[0], admin ? `${String(i + 1).padStart(2, '0')}  ${x[1]}` : x[1], x[2], x[3]]), active, foot: 'MAT112 · MATIX · build 17B.3',
     actions: '<button type="button" class="btn" id="soBtn">Logout</button>' });
 }
 const heading = (t, d = '', btn = '') => `<div class="sectionhead"><div><div class="eyebrow">${esc(d)}</div><h1>${esc(t)}</h1></div>${btn}</div>`;
@@ -180,15 +180,15 @@ async function resultsPage(q) {
   <div class="card toolbar"><label>Class<select id="rc">${classes.map((c) => opt(c.id, `${c.id} · ${c.name || c.id}`, classId)).join('')}</select></label>
     <label>Module<select id="rm">${man.modules.map((m) => opt(m.id, `${longLabel(m.id)} · ${m.title.split(': ').slice(1).join(': ') || m.title}`, mod.id)).join('')}</select></label>
     <button class="btn" id="rexp">Export CSV</button></div>
-  ${admin ? `<div class="notice">Reset clears <b>one module for one student</b> so they can answer it again. Their checked answers are <b>kept in the reset history</b> (status RESET) with your reason, and recorded in the audit log.</div>` : ''}
+  ${admin ? `<div class="notice">Reset clears <b>one module for one student</b> so they can answer it again. Their checked answers are <b>kept in the reset history</b> (status RESET) and recorded in the audit log.</div>` : ''}
   <div class="card tablewrap"><table><thead><tr><th class="hide-sm">Matric</th><th>Name</th><th>Done</th><th>Accuracy</th><th class="hide-sm">Last sync</th>${admin ? '<th>Action</th>' : ''}</tr></thead><tbody>
   ${data.map(({ r, p }) => { const d = (p.byModule || {})[mod.id] || 0, a = accPct((p.accByModule || {})[mod.id]);
     return `<tr><td class="hide-sm">${esc(r.matric)}</td><td><a href="#/student/${encodeURIComponent(classId)}/${encodeURIComponent(r.matric)}">${esc(r.name)}</a></td><td>${d}&nbsp;/&nbsp;${mod.parents}</td>
     <td>${a == null ? '—' : `<span class="pill" style="background:${bandColor(a)};color:#fff">${a}%</span>`}</td><td class="small hide-sm">${fmtTime(p.updatedAt)}</td>
     ${admin ? `<td>${d ? `<button class="btn sm danger" data-reset="${esc(r.matric)}" data-name="${esc(r.name)}" data-n="${d}">Reset</button>` : '<span class="pill">No answers</span>'}</td>` : ''}</tr>`; }).join('') || `<tr><td colspan="6" class="muted">No students in this class.</td></tr>`}
   </tbody></table></div>
-  ${admin ? `<div class="card stack"><h3>Reset history · ${esc(longLabel(mod.id))}</h3>${hist.length ? `<div class="tablewrap"><table><thead><tr><th>When</th><th>Student</th><th>Answers kept</th><th>Reason</th><th>By</th></tr></thead><tbody>
-    ${hist.map((x) => `<tr><td class="small">${fmtTime(x.at)}</td><td>${esc(x.matric)}</td><td>${x.count}</td><td>${esc(x.reason)}</td><td class="small">${esc(x.actor)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">No resets for this module in this class.</p>'}</div>` : ''}`;
+  ${admin ? `<div class="card stack"><h3>Reset history · ${esc(longLabel(mod.id))}</h3>${hist.length ? `<div class="tablewrap"><table><thead><tr><th>When</th><th>Student</th><th>Answers kept</th><th>By</th></tr></thead><tbody>
+    ${hist.map((x) => `<tr><td class="small">${fmtTime(x.at)}</td><td>${esc(x.matric)}</td><td>${x.count}</td><td class="small">${esc(x.actor)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">No resets for this module in this class.</p>'}</div>` : ''}`;
   document.getElementById('rc').addEventListener('change', (e) => go('/results', { class: e.target.value, module: mod.id }));
   document.getElementById('rm').addEventListener('change', (e) => go('/results', { class: classId, module: e.target.value }));
   document.getElementById('rexp').addEventListener('click', () => {
@@ -198,11 +198,9 @@ async function resultsPage(q) {
   for (const b of document.querySelectorAll('[data-reset]')) b.addEventListener('click', async () => {
     const res = await modal(`<h2>Reset ${esc(longLabel(mod.id))} for ${esc(b.dataset.name)}?</h2>
       <p>${b.dataset.n} checked question(s) will be moved to the reset history (status RESET). The original answers are kept, not deleted. The student can answer ${esc(longLabel(mod.id))} again after their app syncs.</p>
-      <div class="field full"><label>Reason (required)</label><input type="text" name="reason" placeholder="e.g. technical problem during test"></div>
-      <div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn danger" data-r="ok">Reset submission</button></div>`);
+      <div class="row"><button class="btn" data-r="no">Cancel</button><button class="btn danger" data-r="ok">OK, reset</button></div>`);
     if (res?.r !== 'ok') return;
-    if (!res.vals.reason?.trim()) { toast('A reason is required — nothing was reset.', 'err'); return; }
-    if (await act(b, () => ctx.cloud.resetModule(b.dataset.reset, classId, mod.id, res.vals.reason.trim()), `${longLabel(mod.id)} reset for ${b.dataset.name}`) !== undefined) resultsPage(q);
+    if (await act(b, () => ctx.cloud.resetModule(b.dataset.reset, classId, mod.id, 'Admin reset'), `${longLabel(mod.id)} reset for ${b.dataset.name}`) !== undefined) resultsPage(q);
   });
 }
 
@@ -356,7 +354,7 @@ async function adminSemester() {
 // ---------------- admin: rules self-test ----------------
 async function adminSelfTest() {
   ctx.$app.innerHTML = nav('admin') + heading('Security Rules Self-test', 'Admin') + `<section class="card stack">
-    <p class="small"><b>Build 17B.2 — expect 15 checks.</b> Creates two temporary test students (zztest000001/2) in a temporary class, tries allowed and forbidden actions against the live rules, then deletes the test data. Needs about 2 new accounts the first time.</p>
+    <p class="small"><b>Build 17B.3 — expect 15 checks.</b> Creates two temporary test students (zztest000001/2) in a temporary class, tries allowed and forbidden actions against the live rules, then deletes the test data. Needs about 2 new accounts the first time.</p>
     <button class="btn primary" id="run">Run test</button></section><section class="card"><table class="src"><thead><tr><th>Check</th><th>Got</th><th></th></tr></thead><tbody id="out"></tbody></table></section>`;
   document.getElementById('run').addEventListener('click', async (e) => {
     e.target.disabled = true; const out = document.getElementById('out'); out.innerHTML = '';

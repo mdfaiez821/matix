@@ -12,7 +12,7 @@ import { FIREBASE_ENABLED as FB } from './firebase-config.js';
 const FIREBASE_ENABLED = FB && !(location.hostname === 'localhost' && new URLSearchParams(location.search).has('preview'));
 import { runSync } from './sync.js';
 
-export const APP_BUILD = '17B.2';
+export const APP_BUILD = '17B.3';
 let PROFILE = 'local-demo';
 let session = null;   // { kind:'student', matric, name, classId, semester } | { kind:'staff', role, email, ... }
 let cloud = null;     // lazily imported Firebase layer
