@@ -214,7 +214,7 @@ export async function closeSemester(onProgress) {
 // ---------- Security Rules self-test (runs in the admin's browser against the live rules) ----------
 // Uses two throw-away test students in a test class. Each check must be DENIED or ALLOWED as expected.
 export async function rulesSelfTest(log) {
-  const A = 'zztest000001', B = 'zztest000002', cls = '__ruletest__';
+  const A = 'zztest000001', B = 'zztest000002', cls = 'ZZRULETEST';
   const results = []; const expect = async (name, want, fn) => {
     try { await fn(); results.push({ name, ok: want === 'allow', got: 'allowed' }); }
     catch (e) { results.push({ name, ok: want === 'deny' && /permission|insufficient/i.test(e.message || e.code), got: e.code || e.message }); }
